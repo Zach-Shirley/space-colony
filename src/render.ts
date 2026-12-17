@@ -17,6 +17,16 @@ export function progress(s: S.State) {
 
 function hash(n: number) { n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; }
 
+// Pad colours by job, so buildings read apart at a glance.
+const ROLE: Partial<Record<BId, string>> = {
+  mine: '#b58c6c', drill: '#b58c6c', smelter: '#b58c6c',
+  solar: '#d9c26a', wind: '#d9c26a', reactor: '#d9c26a',
+  farm: '#7fbf9a', oxy: '#7fbf9a', dome: '#7fbf9a',
+  lab: '#8fb0e0', inst: '#8fb0e0',
+  hab: '#c9c2cc', arco: '#c9c2cc',
+  terra: '#b79ad9', port: '#e0a080',
+};
+
 interface Walker { x: number; y: number; tx: number; ty: number; sp: number; c: number }
 
 export class View {
@@ -106,6 +116,7 @@ export class View {
       if (tile.b) this.building(tile.b, tile.l, tx, ty, ts, t, r, i, s);
     }
     this.people(s, ox, oy, ts, ui.dt);
+    this.ambient(s, ox, oy, ts, t, r);
     // Build mode: show where it can go, glow where it fits best.
     if (ui.mode) {
       const feat = B[ui.mode].feat, a = 0.35 + 0.25 * Math.sin(t * 5);
@@ -227,7 +238,7 @@ export class View {
     // Pad.
     c.fillStyle = 'rgba(0,0,0,0.28)'; this.rr(x + 4 * z, y + 5 * z, ts - 6 * z, ts - 6 * z, 5 * z); c.fill();
     c.fillStyle = dark ? '#4a4248' : '#8d8590'; this.rr(x + 3 * z, y + 3 * z, ts - 6 * z, ts - 6 * z, 5 * z); c.fill();
-    c.fillStyle = dark ? '#5a5258' : '#a69ea9'; this.rr(x + 4 * z, y + 4 * z, ts - 8 * z, ts - 9 * z, 4 * z); c.fill();
+    c.fillStyle = dark ? '#5a5258' : ROLE[b] ?? '#a69ea9'; this.rr(x + 4 * z, y + 4 * z, ts - 8 * z, ts - 9 * z, 4 * z); c.fill();
     const circ = (ax: number, ay: number, rad: number, col: string) => { c.fillStyle = col; c.beginPath(); c.arc(ax, ay, rad, 0, 7); c.fill(); };
     const on = !dark;
     switch (b) {
@@ -271,7 +282,7 @@ export class View {
         c.beginPath(); c.arc(mx, my - 9 * z, 6 * z, a, a + Math.PI); c.stroke(); circ(mx, my - 9 * z, 1.6 * z, '#ff9a5c'); break;
       }
       case 'terra': {
-        circ(mx, my, 10 * z, '#6b6470'); circ(mx, my, 6 * z, '#433c48');
+        circ(mx, my, 11 * z, '#e2dcea'); circ(mx, my, 7 * z, '#8a76b0'); circ(mx, my, 3 * z, '#efe6ff');
         if (on) for (let j = 0; j < 4; j++) { const ph = (t * 0.4 + j / 4) % 1; circ(mx + ph * 10 * z, my - ph * 18 * z, (4 + ph * 8) * z, `rgba(240,220,210,${0.5 * (1 - ph)})`); }
         break;
       }
@@ -326,17 +337,66 @@ export class View {
     void s;
   }
 
+  // Life around the colony: ore rovers, lab drones and the supply shuttle.
+  ambient(s: S.State, ox: number, oy: number, ts: number, t: number, r: S.Rates) {
+    const c = this.ctx, hq = 4 * S.N + 4;
+    const cen = (i: number): [number, number] => [ox + (i % S.N + 0.5) * ts, oy + (Math.floor(i / S.N) + 0.5) * ts];
+    const [hx, hy] = cen(hq);
+    // Rovers haul ore from mines and drills back to the Lander along the grid.
+    let n = 0;
+    s.tiles.forEach((tile, i) => {
+      if ((tile.b !== 'mine' && tile.b !== 'drill') || !S.open(s, i) || n >= 8) return;
+      n++;
+      const [ax, ay] = cen(i), len = Math.abs(ax - hx) + Math.abs(ay - hy); if (len < 1) return;
+      const sp = ts * 0.7, ph = ((t * sp + hash(i) * len * 2) % (len * 2)), d = ph < len ? ph : len * 2 - ph, out = ph < len;
+      const leg1 = Math.abs(ax - hx); let x: number, y: number, dir: number;
+      if (d < leg1) { x = hx + Math.sign(ax - hx) * d; y = hy; dir = ax > hx ? 0 : Math.PI; }
+      else { x = ax; y = hy + Math.sign(ay - hy) * (d - leg1); dir = ay > hy ? Math.PI / 2 : -Math.PI / 2; }
+      if (!out) dir += Math.PI;
+      const z = ts / 40;
+      c.save(); c.translate(x + ts * 0.18, y + ts * 0.18); c.rotate(dir);
+      c.fillStyle = 'rgba(0,0,0,0.3)'; c.fillRect(-5 * z + 1, -3.5 * z + 1, 10 * z, 7 * z);
+      c.fillStyle = '#2a2328'; c.fillRect(-4.5 * z, -4 * z, 3 * z, 8 * z); c.fillRect(1.5 * z, -4 * z, 3 * z, 8 * z);
+      c.fillStyle = r.power < 0.999 ? '#8a6a50' : '#ffb35c'; c.fillRect(-4 * z, -3 * z, 8 * z, 6 * z);
+      if (!out) { c.fillStyle = '#b48cff'; c.fillRect(-2.5 * z, -1.8 * z, 4 * z, 3.6 * z); } // carrying ore home
+      c.restore();
+      if (S.stage(s) < 4) { c.fillStyle = 'rgba(210,160,120,0.25)'; c.beginPath(); c.arc(x + ts * 0.18 - Math.cos(dir) * 8 * z, y + ts * 0.18 - Math.sin(dir) * 8 * z, 3 * z, 0, 7); c.fill(); }
+    });
+    // Drones buzz around labs and institutes.
+    s.tiles.forEach((tile, i) => {
+      if ((tile.b !== 'lab' && tile.b !== 'inst') || !S.open(s, i)) return;
+      const [mx, my] = cen(i), a = t * 1.6 + hash(i) * 6, rad = ts * 0.42;
+      const x = mx + Math.cos(a) * rad, y = my + Math.sin(a * 1.3) * rad * 0.6;
+      c.fillStyle = 'rgba(0,0,0,0.25)'; c.beginPath(); c.arc(x + 4, y + 6, 2, 0, 7); c.fill();
+      c.fillStyle = '#e8f6ff'; c.beginPath(); c.arc(x, y, Math.max(1.8, ts * 0.04), 0, 7); c.fill();
+      if (Math.sin(t * 10 + i) > 0) { c.fillStyle = '#6fd3c7'; c.fillRect(x - 0.5, y - 0.5, 1.5, 1.5); }
+    });
+    // A supply shuttle lands at the Lander every so often while colonists are still arriving.
+    const cyc = 50, ph = (t + 20) % cyc;
+    if (ph < 8 && s.pop < r.housing - 0.5) {
+      const h = ph < 3 ? (3 - ph) / 3 : ph > 5 ? (ph - 5) / 3 : 0, z = ts / 40;
+      const x = hx + ts * 0.9 * h, y = hy - ts * 3.5 * h * h - ts * 0.1;
+      c.fillStyle = `rgba(0,0,0,${0.35 * (1 - h)})`; c.beginPath(); c.ellipse(hx, hy + ts * 0.3, 9 * z * (1 - h * 0.5), 4 * z, 0, 0, 7); c.fill();
+      if (h > 0) { c.fillStyle = `rgba(255,${150 + 80 * Math.random()},80,0.9)`; c.beginPath(); c.moveTo(x - 3 * z, y + 8 * z); c.lineTo(x + 3 * z, y + 8 * z); c.lineTo(x, y + (14 + 6 * Math.random()) * z); c.closePath(); c.fill(); }
+      c.fillStyle = '#f2f0f4'; c.beginPath(); c.moveTo(x, y - 10 * z); c.lineTo(x + 6 * z, y + 8 * z); c.lineTo(x - 6 * z, y + 8 * z); c.closePath(); c.fill();
+      c.fillStyle = '#ff9a5c'; c.fillRect(x - 6 * z, y + 4 * z, 12 * z, 3 * z);
+      c.fillStyle = '#6fd3c7'; c.beginPath(); c.arc(x, y - 2 * z, 2 * z, 0, 7); c.fill();
+    }
+  }
+
   rr(x: number, y: number, w: number, h: number, r: number) {
     const c = this.ctx; c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
   }
 
   people(s: S.State, ox: number, oy: number, ts: number, dt: number) {
     const spots: number[] = [];
-    s.tiles.forEach((t, i) => { if (t.b && S.open(s, i)) spots.push(i); });
+    // In suits they stay between buildings; once there's air (Meadows) they stroll on open ground too.
+    const outdoors = S.stage(s) >= 6;
+    s.tiles.forEach((t, i) => { if (S.open(s, i) && (t.b || (outdoors && t.f === 'none'))) spots.push(i); });
     const want = Math.min(40, Math.floor(s.pop));
     while (this.walkers.length < want) { const i = spots[Math.floor(Math.random() * spots.length)]; this.walkers.push({ x: i % S.N + 0.5, y: Math.floor(i / S.N) + 0.5, tx: i % S.N + 0.5, ty: Math.floor(i / S.N) + 0.5, sp: 0.4 + Math.random() * 0.4, c: Math.floor(Math.random() * 4) }); }
     this.walkers.length = Math.min(this.walkers.length, want);
-    const c = this.ctx, cols = ['#ffd2a6', '#ffe8c2', '#c9a27a', '#f0b98a'];
+    const c = this.ctx, cols = outdoors ? ['#ffd2a6', '#ffe8c2', '#c9a27a', '#f0b98a'] : ['#f4f4f8', '#e8eef6', '#f6efe6', '#eaf4ff'];
     for (const w of this.walkers) {
       const dx = w.tx - w.x, dy = w.ty - w.y, d = Math.hypot(dx, dy);
       if (d < 0.05) { const i = spots[Math.floor(Math.random() * spots.length)]; w.tx = i % S.N + 0.2 + Math.random() * 0.6; w.ty = Math.floor(i / S.N) + 0.2 + Math.random() * 0.6; }

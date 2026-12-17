@@ -86,12 +86,13 @@ function toast(text: string, cls = '') {
 const GUIDE: { text: string; done: () => boolean }[] = [
   { text: 'Build a <b>Mine</b> on an ore tile ◆ for metal. Pick Mine in the Build list, then tap a tile.', done: () => S.count(s, 'mine') > 0 },
   { text: 'Colonists need air. Build an <b>Oxygen Plant</b>, best on ice ❄.', done: () => S.count(s, 'oxy') > 0 },
-  { text: 'And food: build a <b>Hydro Farm</b>.', done: () => S.count(s, 'farm') > 0 },
-  { text: 'Buildings draw power ⚡. Build a <b>Solar Array</b> before you run short.', done: () => S.count(s, 'solar') > 0 },
+  { text: 'Buildings draw power ⚡ and you\'re nearly out. Build a <b>Solar Array</b>.', done: () => S.count(s, 'solar') > 0 },
+  { text: 'Now food: build a <b>Hydro Farm</b>.', done: () => S.count(s, 'farm') > 0 },
   { text: 'Build a <b>Habitat</b> so more colonists can land and crew your buildings.', done: () => S.count(s, 'hab') > 0 },
   { text: 'Build a <b>Research Lab</b> for science.', done: () => S.count(s, 'lab') > 0 },
-  { text: 'Open <b>Research</b> and buy <b>Air Processors</b>.', done: () => !!s.techs.terra },
-  { text: 'Build an <b>Air Processor</b>. Watch the planet change: the globe, top left, will turn green and blue.', done: () => S.count(s, 'terra') > 0 },
+  { text: 'Science builds up while you work. Open <b>Research</b> and buy <b>Air Processors</b>. Meanwhile, more mines and habitats help.', done: () => !!s.techs.terra },
+  { text: 'An Air Processor draws 8 ⚡: build <b>Solar Arrays</b> until the ⚡ chip shows room, then an <b>Air Processor</b>. The planet starts to change.', done: () => S.count(s, 'terra') > 0 },
+  { text: 'Tap a building to <b>upgrade</b> it, buy boosts in <b>Research</b>, and watch the stage bar at the top. 🏅 Goals lists targets. Tap the resource bar for a breakdown.', done: () => s.tiles.some(t => t.b && t.b !== 'hq' && t.l >= 2) && Object.keys(s.techs).length >= 3 },
 ];
 
 function handle(ev: S.Ev[]) {
@@ -122,7 +123,7 @@ function chips(r: S.Rates) {
     ['🫧', fmt(s.res.oxy), rate(r.d.oxy), r.d.oxy < 0, s.res.oxy < 5 && r.d.oxy < 0, 'Oxygen'],
     ['🔬', fmt(s.res.sci), rate(r.d.sci), false, false, 'Science'],
     ['⚡', `${fmt(r.demand)}`, `/${fmt(r.supply)}`, pw < 0, pw < 0, 'Power used / made'],
-    ['👥', `${Math.floor(s.pop)}`, `/${fmt(r.housing)}${r.staff < 0.999 ? ` · crew ${Math.round(r.staff * 100)}%` : ''}`, r.staff < 0.999, false, 'Colonists / homes'],
+    ['👥', `${Math.floor(s.pop)}`, `/${fmt(r.housing)}${r.staff < 0.999 ? ` · 👷${Math.round(r.staff * 100)}%` : ''}`, r.staff < 0.999, false, 'Colonists / homes'],
   ] as const;
   $('chips').innerHTML = list.map(([i, v, sub, neg, warn, title]) => `<div class="chip${neg ? ' neg' : ''}${warn ? ' warn' : ''}" title="${title}">${i}<b>${v}</b><small>${sub}</small></div>`).join('');
 }
@@ -212,14 +213,14 @@ function renderCard(r: S.Rates) {
   const card = $('card');
   if (sel < 0) { card.hidden = true; cardSig = ''; return; }
   const t = s.tiles[sel], open = S.open(s, sel);
-  const featTxt = ({ none: '', ore: '◆ Ore: mines and drills make double here.', ice: '❄ Ice: oxygen plants make double here.', crater: '◯ Crater: nothing can be built here. It fills into a lake at the ${STAGES[S.planet(s).lake].name} stage, and farms, domes and oxygen plants next to it make 30% more.', vent: '♨ Vent: a Fusion Plant here makes double power.' } as Record<string, string>)[t.f];
+  const featTxt = ({ none: '', ore: '◆ Ore: mines and drills make double here.', ice: '❄ Ice: oxygen plants make double here.', crater: '◯ Crater: nothing can be built here. It fills into a lake at the ' + STAGES[S.planet(s).lake].name + ' stage, and farms, domes and oxygen plants next to it make 30% more.', vent: '♨ Vent: a Fusion Plant here makes double power.' } as Record<string, string>)[t.f];
   let html = '', sig = `${sel}|${t.b}|${t.l}|${sure}|${open}`;
   if (!open) html = `<h3>Unsurveyed land</h3><div class="stat">${featTxt}</div><div class="stat">Research ${S.size(s) < 7 ? 'Orbital Survey' : 'Deep Survey'} to open it.</div>`;
   else if (!t.b) {
     const opts = S.ALL_B.filter(b => !S.canBuild(s, b));
     sig += '|' + opts.map(b => (s.res.metal >= S.buildCost(s, b) ? 1 : 0)).join('');
     html = `<h3>${t.f === 'crater' ? (S.stage(s) >= 4 ? 'Lake' : 'Crater') : 'Open ground'}</h3><div class="stat">${featTxt || 'Flat ground. Anything can go here.'}</div>` +
-      (t.f === 'crater' ? '' : `<div class="row" style="flex-wrap:wrap">${opts.map(b => `<button class="btn" data-quick="${b}" type="button" ${s.res.metal >= S.buildCost(s, b) ? '' : 'disabled'}>${B[b].icon} ${fmt(S.buildCost(s, b))}</button>`).join('')}</div>`);
+      (t.f === 'crater' ? '' : `<div class="row" style="flex-wrap:wrap">${opts.map(b => `<button class="btn" data-quick="${b}" type="button" ${s.res.metal >= S.buildCost(s, b) ? '' : 'disabled'}>${B[b].icon} ${B[b].name} · ${fmt(S.buildCost(s, b))}</button>`).join('')}</div>`);
   } else {
     const d = B[t.b], up = S.upCost(s, sel), canUp = s.res.metal >= up && t.l < S.MAX_LEVEL && t.b !== 'port';
     sig += '|' + (canUp ? 1 : 0) + '|' + Math.round(r.tileOut[sel] * 10);
@@ -231,13 +232,15 @@ function renderCard(r: S.Rates) {
       ${t.b === 'hq' ? '' : `<button class="btn" data-del="1" type="button">${sure === 'del' ? 'Sure? No refund' : 'Demolish'}</button>`}</div>`;
   }
   card.hidden = false;
+  // Keep the card off the tile you picked: top of the map for the lower rows.
+  const low = Math.floor(sel / S.N) >= 4; card.style.top = low ? '34px' : ''; card.style.bottom = low ? 'auto' : '';
   if (sig !== cardSig) { cardSig = sig; card.innerHTML = `<button class="x" data-close="1" type="button" aria-label="Close">×</button>` + html; }
 }
 
 function updateGuide() {
-  while (s.goal < GUIDE.length && GUIDE[s.goal].done()) { s.goal++; if (s.goal === GUIDE.length) toast('You have the basics. Keep growing and terraforming!'); }
+  while (s.goal < GUIDE.length && GUIDE[s.goal].done()) { s.goal++; if (s.goal === GUIDE.length) toast('Guide done! Next: reach the Lakes stage, then Meadows, and launch a colony ship.'); }
   const g = $('guide');
-  const show = started && s.goal < GUIDE.length && sel < 0;
+  const show = started && s.goal < GUIDE.length && sel < 0 && !mode;
   g.hidden = !show;
   if (show) g.innerHTML = `<b>Step ${s.goal + 1}/${GUIDE.length}.</b> ${GUIDE[s.goal].text}`;
 }
@@ -257,6 +260,7 @@ function ui(force = false) {
   renderCard(r);
   updateGuide();
   const k = S.stage(s), u = progress(s);
+  const st = $('storm'), left = s.storm - s.time; st.hidden = !(left > 0); if (left > 0) st.textContent = `🌪 Dust storm · solar at a third · ${Math.ceil(left)}s`;
   if (started && k > s.seen) showStage(k);
   $('sb-name').textContent = `${S.planet(s).name} · ${STAGES[k].name}${k < STAGES.length - 1 ? ` → ${STAGES[k + 1].name}` : ' 🌍'}`;
   ($('sb-fill') as HTMLElement).style.width = `${k >= STAGES.length - 1 ? 100 : ((u * (STAGES.length - 1)) % 1) * 100}%`;
@@ -276,7 +280,7 @@ $('pane').addEventListener('click', e => {
   const el = (e.target as HTMLElement).closest('button') as HTMLElement | null; if (!el) return;
   if (el.dataset.b) {
     const b = el.dataset.b as BId, why = S.canBuild(s, b);
-    if (why) { toast(why); sfx.err(); return; }
+    if (why) { toast(why.startsWith('Research') ? `${why} first, in the Research tab` : why); sfx.err(); return; }
     mode = mode === b ? null : b; sel = -1; sfx.tap(); updateMode(); ui(true);
   } else if (el.dataset.tech) {
     const err = S.buyTech(s, el.dataset.tech);

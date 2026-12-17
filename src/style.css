@@ -35,7 +35,7 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 .sb-fill { height: 100%; width: 0; background: linear-gradient(90deg, var(--acc), var(--acc2)); }
 .guide { position: absolute; left: 8px; right: 8px; bottom: 8px; padding: 8px 10px; border-radius: 10px; background: #1d1520ee; border: 1px solid var(--acc); font-size: 13px; line-height: 1.35; pointer-events: none; }
 .guide b { color: var(--acc); }
-.mode { position: absolute; left: 50%; top: 40px; transform: translateX(-50%); padding: 6px 10px; border-radius: 20px; background: #000a; font-size: 13px; display: flex; gap: 8px; align-items: center; white-space: nowrap; }
+.mode { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); padding: 6px 10px; border-radius: 20px; background: #000a; font-size: 13px; display: flex; gap: 8px; align-items: center; white-space: nowrap; }
 .mode button { border: 0; background: var(--panel2); border-radius: 12px; padding: 2px 10px; }
 .card { position: absolute; left: 8px; right: 8px; bottom: 8px; max-width: 420px; margin: 0 auto; padding: 10px; border-radius: 12px; background: #1d1520f4; border: 1px solid var(--line); font-size: 13px; }
 .card h3 { margin: 0 0 4px; font-size: 15px; }
@@ -111,3 +111,6 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 .brk .ln b { font-variant-numeric: tabular-nums; }
 .brk .ln.neg b { color: var(--bad); }
 @media (max-width: 520px) { .toast { font-size: 11px; } }
+.storm { position: absolute; left: 50%; top: 34px; transform: translateX(-50%); padding: 3px 10px; border-radius: 12px; background: #a0502acc; font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: none; animation: pulse 1s infinite alternate; }
+.toasts { top: 58px; }
+.mode { box-shadow: 0 0 0 1px var(--acc); background: #1d1520ee; }

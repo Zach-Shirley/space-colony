@@ -57,7 +57,7 @@ export interface Tech {
 
 export const TECHS: Tech[] = [
   { id: 'survey1', name: 'Orbital Survey', desc: 'Opens a wider ring of land (7×7).', cost: 25 },
-  { id: 'terra', name: 'Air Processors', desc: 'Unlocks the Air Processor. The planet starts to change.', cost: 60 },
+  { id: 'terra', name: 'Air Processors', desc: 'Unlocks the Air Processor. The planet starts to change.', cost: 35 },
   { id: 'b_metal', name: 'Better Bits', desc: 'Mines, drills and the Lander make +40% metal.', cost: 20, grow: 4.2, max: 12 },
   { id: 'b_food', name: 'Crop Genetics', desc: '+40% food.', cost: 30, grow: 4.2, max: 10 },
   { id: 'b_oxy', name: 'Catalysts', desc: '+40% oxygen.', cost: 30, grow: 4.2, max: 10 },
@@ -86,7 +86,7 @@ export const STAGES: Stage[] = [
   { name: 'Clouds', at: 2500, perk: 'Wind Turbines can be built. Solar −15% under cloud.' },
   { name: 'First Rain', at: 15000, perk: 'Farms +50%. Biodomes can be built.' },
   { name: 'Lakes', at: 80000, perk: 'Craters fill into lakes: farms, domes and oxygen plants next to a lake make 30% more.' },
-  { name: 'Moss', at: 350000, perk: 'Oxygen use −25% more. Colonists arrive 50% faster.' },
+  { name: 'Moss', at: 350000, perk: 'Colonists need another 25% less oxygen and arrive 50% faster.' },
   { name: 'Meadows', at: 1500000, perk: 'Food +50%, housing +25%. The Spaceport can be built.' },
   { name: 'Forests', at: 3500000, perk: 'Oxygen +100%. Everything +25%.' },
   { name: 'Living World', at: 12000000, perk: 'Colonists breathe free air. Everything +50%.' },

@@ -24,8 +24,12 @@ export class View {
   w = 0; h = 0; dpr = 1;
   ts = 40; cx = 0; cy = 0; zoom = 0; // zoom eases toward the open map size
   walkers: Walker[] = [];
+  meteors: { i: number; t0: number }[] = [];
+  clock = 0;
   globeCv = document.createElement('canvas');
   globeKey = '';
+  bg = document.createElement('canvas');
+  bgKey = '';
   height: Float32Array | null = null;
   heightSeed = -1;
 
@@ -53,38 +57,54 @@ export class View {
 
   draw(s: S.State, r: S.Rates, ui: { sel: number; mode: BId | null; t: number; dt: number }) {
     const c = this.ctx, p = S.planet(s), u = progress(s), k = S.stage(s), t = ui.t;
+    this.clock = t;
+    const fk = k >= p.lake ? Math.max(k, 4) : Math.min(k, 3); // when craters show water
     this.layout(s, ui.dt);
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const ground = mix(mix(p.ground, [p.ground[0] * 0.8, p.ground[1] * 0.75, p.ground[2] * 0.75], smooth(u, 0.3, 0.45)), GREEN, smooth(u, 0.55, 0.95));
-    // The land beyond the colony.
-    c.fillStyle = css(mix(ground, [0, 0, 0], 0.35)); c.fillRect(0, 0, this.w, this.h);
     const ts = this.ts, ox = this.cx - 4.5 * ts, oy = this.cy - 4.5 * ts;
-    // Speckled terrain outside the grid.
-    const spk = Math.ceil(this.w / ts) + 2;
-    for (let gy = -3; gy < spk + 3; gy++) for (let gx = -3; gx < spk + 3; gx++) {
-      const h = hash(gx * 733 + gy * 9151 + s.seed);
-      if (h < 0.55) continue;
-      const x = ox + (gx - 3) * ts + h * ts, y = oy + (gy - 3) * ts + hash(h * 1e6) * ts;
-      c.fillStyle = css(mix(ground, k >= 7 && h > 0.8 ? [40, 90, 45] : [0, 0, 0], 0.45), 0.6);
-      c.beginPath(); c.arc(x, y, ts * (0.06 + h * 0.12), 0, 7); c.fill();
+    // The ground, features, plants and grid only change now and then: draw them once into a cached layer.
+    const key = `${this.w}|${this.h}|${this.dpr}|${ts.toFixed(2)}|${fk}|${k}|${Math.round(u * 200)}|${S.size(s)}|${s.seed}|${s.world}|` + s.tiles.map(x => x.f[0] + (x.b ? 1 : 0)).join('');
+    if (key !== this.bgKey) {
+      this.bgKey = key;
+      this.bg.width = this.cv.width; this.bg.height = this.cv.height;
+      const main = this.ctx; this.ctx = this.bg.getContext('2d')!; this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      const c = this.ctx;
+      // The land beyond the colony.
+      c.fillStyle = css(mix(ground, [0, 0, 0], 0.35)); c.fillRect(0, 0, this.w, this.h);
+      // Speckled terrain outside the grid.
+      const spk = Math.ceil(this.w / ts) + 2;
+      for (let gy = -3; gy < spk + 3; gy++) for (let gx = -3; gx < spk + 3; gx++) {
+        const h = hash(gx * 733 + gy * 9151 + s.seed);
+        if (h < 0.55) continue;
+        const x = ox + (gx - 3) * ts + h * ts, y = oy + (gy - 3) * ts + hash(h * 1e6) * ts;
+        c.fillStyle = css(mix(ground, k >= 7 && h > 0.8 ? [40, 90, 45] : [0, 0, 0], 0.45), 0.6);
+        c.beginPath(); c.arc(x, y, ts * (0.06 + h * 0.12), 0, 7); c.fill();
+      }
+      // Tiles.
+      for (let i = 0; i < S.N * S.N; i++) {
+        const tx = ox + (i % S.N) * ts, ty = oy + Math.floor(i / S.N) * ts, tile = s.tiles[i], open = S.open(s, i);
+        const h = hash(i * 31 + s.seed);
+        c.fillStyle = css(mix(ground, [255, 255, 255], (h - 0.5) * 0.08));
+        c.fillRect(tx + 0.5, ty + 0.5, ts - 1, ts - 1);
+        this.feature(tile.f, tx, ty, ts, fk, t, h, false);
+        if (!tile.b && tile.f === 'none') this.plants(tx, ty, ts, k, h);
+        if (!open) { c.fillStyle = 'rgba(10,6,12,0.55)'; c.fillRect(tx, ty, ts, ts); }
+      }
+      // Grid lines and the edge of the surveyed land.
+      c.strokeStyle = 'rgba(0,0,0,0.18)'; c.lineWidth = 1;
+      for (let j = 0; j <= S.N; j++) { c.beginPath(); c.moveTo(ox + j * ts, oy); c.lineTo(ox + j * ts, oy + S.N * ts); c.moveTo(ox, oy + j * ts); c.lineTo(ox + S.N * ts, oy + j * ts); c.stroke(); }
+      const half = (S.size(s) - 1) / 2;
+      c.strokeStyle = 'rgba(255,220,180,0.45)'; c.setLineDash([6, 5]); c.lineWidth = 1.5;
+      c.strokeRect(ox + (4 - half) * ts, oy + (4 - half) * ts, (half * 2 + 1) * ts, (half * 2 + 1) * ts); c.setLineDash([]);
+      this.ctx = main;
     }
-    // Tiles.
+    c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.bg, 0, 0); c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     for (let i = 0; i < S.N * S.N; i++) {
-      const tx = ox + (i % S.N) * ts, ty = oy + Math.floor(i / S.N) * ts, tile = s.tiles[i], open = S.open(s, i);
-      const h = hash(i * 31 + s.seed);
-      c.fillStyle = css(mix(ground, [255, 255, 255], (h - 0.5) * 0.08));
-      c.fillRect(tx + 0.5, ty + 0.5, ts - 1, ts - 1);
-      this.feature(tile.f, tx, ty, ts, k, t, h);
-      if (!tile.b && tile.f === 'none') this.plants(tx, ty, ts, k, h);
+      const tile = s.tiles[i], tx = ox + (i % S.N) * ts, ty = oy + Math.floor(i / S.N) * ts;
+      if (tile.f !== 'none' && tile.f !== 'ice' && S.open(s, i)) this.feature(tile.f, tx, ty, ts, fk, t, hash(i * 31 + s.seed), true);
       if (tile.b) this.building(tile.b, tile.l, tx, ty, ts, t, r, i, s);
-      if (!open) { c.fillStyle = 'rgba(10,6,12,0.55)'; c.fillRect(tx, ty, ts, ts); }
     }
-    // Grid lines and the edge of the surveyed land.
-    c.strokeStyle = 'rgba(0,0,0,0.18)'; c.lineWidth = 1;
-    for (let j = 0; j <= S.N; j++) { c.beginPath(); c.moveTo(ox + j * ts, oy); c.lineTo(ox + j * ts, oy + S.N * ts); c.moveTo(ox, oy + j * ts); c.lineTo(ox + S.N * ts, oy + j * ts); c.stroke(); }
-    const half = (S.size(s) - 1) / 2;
-    c.strokeStyle = 'rgba(255,220,180,0.45)'; c.setLineDash([6, 5]); c.lineWidth = 1.5;
-    c.strokeRect(ox + (4 - half) * ts, oy + (4 - half) * ts, (half * 2 + 1) * ts, (half * 2 + 1) * ts); c.setLineDash([]);
     this.people(s, ox, oy, ts, ui.dt);
     // Build mode: show where it can go, glow where it fits best.
     if (ui.mode) {
@@ -115,6 +135,28 @@ export class View {
         c.beginPath(); c.moveTo(x, y); c.lineTo(x - 3, y + 10); c.stroke();
       }
     }
+    // Meteors: a streak, then a flash where it lands.
+    this.meteors = this.meteors.filter(m => t - m.t0 < 2.2);
+    for (const m of this.meteors) {
+      const a = t - m.t0, mx = ox + (m.i % S.N + 0.5) * ts, my = oy + (Math.floor(m.i / S.N) + 0.5) * ts;
+      if (a < 0.8) {
+        const q = a / 0.8, sx = mx + (1 - q) * this.w * 0.6, sy = my - (1 - q) * this.h * 0.8;
+        c.strokeStyle = 'rgba(255,210,150,0.9)'; c.lineWidth = 3; c.beginPath(); c.moveTo(sx, sy); c.lineTo(sx + 40, sy - 55); c.stroke();
+        c.fillStyle = '#fff4d0'; c.beginPath(); c.arc(sx, sy, 4, 0, 7); c.fill();
+      } else {
+        const q = (a - 0.8) / 1.4;
+        c.fillStyle = `rgba(255,190,110,${0.7 * (1 - q)})`; c.beginPath(); c.arc(mx, my, ts * (0.3 + q * 0.9), 0, 7); c.fill();
+      }
+    }
+    // Dust storm: an orange haze and blowing grit.
+    if (r.storm) {
+      c.fillStyle = 'rgba(190,110,60,0.35)'; c.fillRect(0, 0, this.w, this.h);
+      c.fillStyle = 'rgba(230,170,120,0.55)';
+      for (let j = 0; j < 90; j++) {
+        const x = (hash(j * 17) * this.w + t * (260 + hash(j) * 200)) % this.w, y = (hash(j * 41) * this.h + Math.sin(t * 2 + j) * 8);
+        c.fillRect(x, y, 6, 1.5);
+      }
+    }
     // Haze at the top: dusty at first, blue later.
     const sky = mix(p.sky, BLUE, smooth(u, 0.2, 0.9));
     const g = c.createLinearGradient(0, 0, 0, this.h * 0.35);
@@ -126,15 +168,24 @@ export class View {
     c.drawImage(this.globeCv, 8, 8, gs, gs);
   }
 
-  feature(f: string, x: number, y: number, ts: number, k: number, t: number, h: number) {
+  feature(f: string, x: number, y: number, ts: number, k: number, t: number, h: number, anim: boolean) {
     const c = this.ctx, mx = x + ts / 2, my = y + ts / 2;
+    if (anim) {
+      if (f === 'ore' && Math.sin(t * 3 + h * 40) > 0.96) { c.fillStyle = '#fff'; c.fillRect(mx - 1, my - ts * 0.2, 2, 2); }
+      if (f === 'crater' && k >= 4) { c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 1; c.beginPath(); c.arc(mx, my, ts * (0.1 + ((t * 0.3 + h) % 1) * 0.28), 0, 7); c.stroke(); }
+      if (f === 'vent') for (let j = 0; j < 3; j++) {
+        const ph = (t * 0.6 + j / 3) % 1;
+        c.fillStyle = `rgba(230,230,230,${0.35 * (1 - ph)})`;
+        c.beginPath(); c.arc(mx + Math.sin(ph * 6 + j) * ts * 0.06, my - ph * ts * 0.45, ts * (0.08 + ph * 0.1), 0, 7); c.fill();
+      }
+      return;
+    }
     if (f === 'ore') {
       for (let j = 0; j < 3; j++) {
         const a = x + ts * (0.25 + 0.25 * j), b = y + ts * (0.35 + 0.3 * hash(j + h * 99)), r = ts * 0.11;
         c.fillStyle = j === 1 ? '#8fe3e0' : '#b48cff';
         c.beginPath(); c.moveTo(a, b - r * 1.6); c.lineTo(a + r, b); c.lineTo(a, b + r); c.lineTo(a - r, b); c.closePath(); c.fill();
       }
-      if (Math.sin(t * 3 + h * 40) > 0.96) { c.fillStyle = '#fff'; c.fillRect(mx - 1, my - ts * 0.2, 2, 2); }
     } else if (f === 'ice') {
       c.fillStyle = k >= 4 ? 'rgba(120,190,240,0.85)' : 'rgba(225,240,255,0.85)';
       c.beginPath(); c.ellipse(mx - ts * 0.1, my, ts * 0.28, ts * 0.18, 0.4, 0, 7); c.fill();
@@ -143,9 +194,6 @@ export class View {
       if (k >= 4) {
         if (k >= 5) { c.fillStyle = 'rgba(90,150,70,0.9)'; c.beginPath(); c.arc(mx, my, ts * 0.46, 0, 7); c.fill(); }
         c.fillStyle = css(WATER); c.beginPath(); c.arc(mx, my, ts * 0.4, 0, 7); c.fill();
-        c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 1;
-        const rr = ts * (0.1 + ((t * 0.3 + h) % 1) * 0.28);
-        c.beginPath(); c.arc(mx, my, rr, 0, 7); c.stroke();
       } else {
         const g = c.createRadialGradient(mx, my, ts * 0.05, mx, my, ts * 0.45);
         g.addColorStop(0, 'rgba(0,0,0,0.55)'); g.addColorStop(0.8, 'rgba(0,0,0,0.25)'); g.addColorStop(1, 'rgba(255,255,255,0.12)');
@@ -154,11 +202,6 @@ export class View {
     } else if (f === 'vent') {
       c.fillStyle = '#3b3036'; c.beginPath(); c.arc(mx, my, ts * 0.22, 0, 7); c.fill();
       c.fillStyle = '#ff8a4c'; c.beginPath(); c.arc(mx, my, ts * 0.08, 0, 7); c.fill();
-      for (let j = 0; j < 3; j++) {
-        const ph = (t * 0.6 + j / 3) % 1;
-        c.fillStyle = `rgba(230,230,230,${0.35 * (1 - ph)})`;
-        c.beginPath(); c.arc(mx + Math.sin(ph * 6 + j) * ts * 0.06, my - ph * ts * 0.45, ts * (0.08 + ph * 0.1), 0, 7); c.fill();
-      }
     }
   }
 

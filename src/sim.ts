@@ -26,6 +26,8 @@ export interface State {
   goal: number; // first-minute guide step
   seen: number; // stage the player has been shown
   last: number; // wall-clock ms of the last save
+  storm: number; // dust storm until this time (s.time)
+  nextEvent: number; // s.time of the next weather roll
 }
 
 export interface Rates {
@@ -39,6 +41,8 @@ export interface Rates {
   staff: number; // 0..1 how well crewed
   housing: number;
   tileOut: Float64Array; // main output per tile (for labels)
+  by: Partial<Record<BId, { n: number; out: Partial<Record<Out, number>>; power: number; crew: number; housing: number }>>;
+  storm: boolean;
 }
 
 // Small seeded random, so a world looks the same after reload.
@@ -84,7 +88,7 @@ export function newState(seed = Math.floor(Math.random() * 2 ** 31), world = 0, 
     res: { metal: 80, food: 15, oxy: 15, sci: 0 }, pop: 3, tf: 0, techs: {},
     ach: carry ? carry.ach.slice() : [], legacy: carry ? carry.legacy : 0, lbuy: carry ? { ...carry.lbuy } : {},
     time: 0, total: carry ? carry.total : 0, mined: 0, launches: carry ? carry.launches : 0,
-    best: carry ? { ...carry.best } : { pop: 3, stage: 0 }, goal: carry ? 99 : 0, seen: 0, last: Date.now(),
+    best: carry ? { ...carry.best } : { pop: 3, stage: 0 }, goal: carry ? 99 : 0, seen: 0, last: Date.now(), storm: 0, nextEvent: 0,
   };
   s.res.metal *= 10 ** (s.lbuy.l_start ?? 0);
   return s;
@@ -106,6 +110,7 @@ export function load(raw: unknown): State | null {
   s.time = num(o.time, 0); s.total = num(o.total, s.time); s.mined = num(o.mined, 0); s.launches = num(o.launches, 0);
   s.best = { pop: num(o.best?.pop, s.pop), stage: num(o.best?.stage, 0) };
   s.goal = num(o.goal, 99); s.seen = num(o.seen, stage(s)); s.last = num(o.last, Date.now());
+  s.storm = num(o.storm, 0); s.nextEvent = num(o.nextEvent, 0);
   return s;
 }
 
@@ -173,6 +178,8 @@ export function rates(s: State): Rates {
   const p = planet(s), k = stage(s), tech = (id: string) => s.techs[id] ?? 0;
   const make: Record<Out, number> = { metal: 0, food: 0, oxy: 0, sci: 0, tf: 0 };
   const tileOut = new Float64Array(N * N);
+  const by: Rates['by'] = {}, storm = s.time < s.storm;
+  const rec = (b: BId) => (by[b] ??= { n: 0, out: {}, power: 0, crew: 0, housing: 0 });
   let supply = 0, demand = 0, crew = 0, housing = 0;
   const crewMult = 0.8 ** tech('b_crew');
   const housMult = 1.25 ** tech('b_hab') * (k >= 6 ? 1.25 : 1);
@@ -182,18 +189,20 @@ export function rates(s: State): Rates {
     const d = B[t.b], L = t.l;
     if (d.power > 0) {
       let m = d.power * L * powMult * (d.feat && t.f === d.feat ? 2 : 1);
-      if (t.b === 'solar') m *= p.solar * (k >= 2 ? 0.85 : 1);
-      supply += m;
-    } else demand -= d.power * L;
-    crew += d.crew * L * crewMult;
-    housing += (d.housing ?? 0) * L * housMult;
+      if (t.b === 'solar') m *= p.solar * (k >= 2 ? 0.85 : 1) * (storm ? 0.35 : 1);
+      if (t.b === 'wind' && storm) m *= 1.5;
+      supply += m; rec(t.b).power += m;
+    } else { demand -= d.power * L; rec(t.b).power += d.power * L; }
+    crew += d.crew * L * crewMult; rec(t.b).crew += d.crew * L * crewMult; rec(t.b).n++;
+    // Big buildings house a bit less per level, so late colonies don't balloon.
+    const hs = (d.housing ?? 0) * L ** 0.8 * housMult; housing += hs; rec(t.b).housing += hs;
   }
   const power = demand > 0 ? Math.min(1, supply / demand) : 1;
   const staff = crew > 0 ? Math.min(1, s.pop / crew) : 1;
   const g = globalMult(s);
   const outMult: Record<Out, number> = {
     metal: 1.4 ** tech('b_metal'),
-    food: 1.4 ** tech('b_food') * (k >= 3 ? 1.5 : 1) * (k >= 6 ? 1.5 : 1),
+    food: 1.4 ** tech('b_food') * p.food * (k >= 3 ? 1.5 : 1) * (k >= 6 ? 1.5 : 1),
     oxy: 1.4 ** tech('b_oxy') * (k >= 4 ? 1.25 : 1) * (k >= 7 ? 2 : 1),
     sci: 1.4 ** tech('b_sci') * p.sci * 1.4 ** (s.lbuy.l_sci ?? 0),
     tf: 1.5 ** tech('b_tf') * p.tf * 1.4 ** (s.lbuy.l_tf ?? 0),
@@ -205,27 +214,30 @@ export function rates(s: State): Rates {
     let m = L ** 1.25 * g * (d.crew ? staff : 1) * (d.power < 0 ? power : 1);
     if (d.feat && t.f === d.feat) m *= 2;
     if (t.b === 'mine' || t.b === 'drill') for (const j of near(i)) if (s.tiles[j].b === 'smelter' && open(s, j)) m *= 1.5;
-    if (k >= 4 && (t.b === 'farm' || t.b === 'dome' || t.b === 'oxy') && near(i).some(j => s.tiles[j].f === 'crater')) m *= 1.3;
+    if (k >= lakeStage(s) && (t.b === 'farm' || t.b === 'dome' || t.b === 'oxy') && near(i).some(j => s.tiles[j].f === 'crater')) m *= 1.3;
     let main = 0;
     for (const r in d.out) {
       const v = d.out[r as Out]! * m * outMult[r as Out];
       make[r as Out] += v; if (v > main) main = v;
+      const o = rec(t.b).out; o[r as Out] = (o[r as Out] ?? 0) + v;
     }
     tileOut[i] = main;
   }
   let oxyUse = 0.04 * p.oxyUse * (k >= 1 ? 0.85 : 1) * (k >= 5 ? 0.75 : 1);
   if (k >= 8) oxyUse = 0;
-  const use = { food: s.pop * 0.04, oxy: s.pop * oxyUse };
+  const use = { food: s.pop * 0.04 * p.foodUse, oxy: s.pop * oxyUse };
   return {
     d: { metal: make.metal, food: make.food - use.food, oxy: make.oxy - use.oxy, sci: make.sci, tf: make.tf },
-    make, use, supply, demand, power, crew, staff, housing, tileOut,
+    make, use, supply, demand, power, crew, staff, housing, tileOut, by, storm,
   };
 }
 
 export type Ev =
   | { t: 'stage'; k: number }
   | { t: 'ach'; id: string }
-  | { t: 'leave' };
+  | { t: 'leave' }
+  | { t: 'storm' }
+  | { t: 'meteor'; i: number; metal: number };
 
 // Advance the world by dt seconds. Returns things worth telling the player.
 export function tick(s: State, dt: number, ev: Ev[] = []): Ev[] {
@@ -245,6 +257,7 @@ export function tick(s: State, dt: number, ev: Ev[] = []): Ev[] {
     s.pop = Math.min(r.housing, s.pop + dt * grow);
   } else if (s.pop > r.housing + 0.01) s.pop = Math.max(r.housing, s.pop - dt * 0.5);
   s.time += dt; s.total += dt;
+  weather(s, r, ev);
   const k = stage(s);
   if (k > k0) for (let j = k0 + 1; j <= k; j++) ev.push({ t: 'stage', k: j });
   s.best.pop = Math.max(s.best.pop, s.pop); s.best.stage = Math.max(s.best.stage, k);
@@ -369,3 +382,26 @@ export function offline(s: State, seconds: number) {
 
 export const ALL_B = BUILDINGS.filter(b => b.id !== 'hq').map(b => b.id);
 export const techList = () => TECHS;
+
+export const lakeStage = (s: State) => planet(s).lake;
+
+// Weather: dust storms dim solar until the ground is wet; meteors bring metal and fresh ore.
+function weather(s: State, r: Rates, ev: Ev[]) {
+  if (!s.nextEvent) s.nextEvent = s.time + 240;
+  if (s.time < s.nextEvent) return;
+  const p = planet(s), roll = Math.random() * (p.storms + p.meteors);
+  s.nextEvent = s.time + 150 + Math.random() * 180;
+  if (s.time < 90) return;
+  if (roll < p.storms) {
+    if (stage(s) >= lakeStage(s)) return; // wet ground: no more dust
+    s.storm = s.time + 45; ev.push({ t: 'storm' });
+  } else {
+    const spots = s.tiles.map((t, i) => i).filter(i => open(s, i) && !s.tiles[i].b && s.tiles[i].f === 'none');
+    if (!spots.length) return;
+    const i = spots[Math.floor(Math.random() * spots.length)];
+    s.tiles[i].f = 'ore';
+    const metal = Math.max(60, r.make.metal * 45);
+    s.res.metal += metal; s.mined += metal;
+    ev.push({ t: 'meteor', i, metal });
+  }
+}

@@ -88,8 +88,8 @@ export const STAGES: Stage[] = [
   { name: 'Lakes', at: 80000, perk: 'Craters fill into lakes: farms, domes and oxygen plants next to a lake make 30% more.' },
   { name: 'Moss', at: 350000, perk: 'Oxygen use −25% more. Colonists arrive 50% faster.' },
   { name: 'Meadows', at: 1500000, perk: 'Food +50%, housing +25%. The Spaceport can be built.' },
-  { name: 'Forests', at: 6000000, perk: 'Oxygen +100%. Everything +25%.' },
-  { name: 'Living World', at: 25000000, perk: 'Colonists breathe free air. Everything +50%.' },
+  { name: 'Forests', at: 3500000, perk: 'Oxygen +100%. Everything +25%.' },
+  { name: 'Living World', at: 12000000, perk: 'Colonists breathe free air. Everything +50%.' },
 ];
 
 export interface Planet {
@@ -100,16 +100,23 @@ export interface Planet {
   oxyUse: number; // oxygen use multiplier
   sci: number; // science multiplier
   tf: number; // terraform multiplier
+  foodUse: number; // food eaten per colonist multiplier
+  food: number; // farm output multiplier
+  storms: number; // how often dust storms come (relative)
+  meteors: number; // how often meteors fall (relative)
+  lake: number; // stage at which craters fill into lakes
   ground: [number, number, number]; // barren ground colour
   sky: [number, number, number];
 }
 
 export const PLANETS: Planet[] = [
-  { name: 'Ruddock', trait: 'A rusty world, nothing special. A good place to learn.', feats: { ore: 0.12, ice: 0.1, crater: 0.1, vent: 0.03 }, solar: 1, oxyUse: 1, sci: 1, tf: 1, ground: [150, 72, 44], sky: [196, 120, 80] },
-  { name: 'Hoarfell', trait: 'Frozen. Ice everywhere, but the sun is weak (solar −30%).', feats: { ore: 0.08, ice: 0.3, crater: 0.08, vent: 0.04 }, solar: 0.7, oxyUse: 1, sci: 1, tf: 1.2, ground: [150, 165, 185], sky: [150, 170, 200] },
-  { name: 'Sabulon', trait: 'Desert. Rich ore and a hot sun (solar +40%), almost no ice.', feats: { ore: 0.25, ice: 0.03, crater: 0.12, vent: 0.03 }, solar: 1.4, oxyUse: 1, sci: 1, tf: 0.85, ground: [196, 150, 82], sky: [220, 180, 120] },
-  { name: 'Miasma', trait: 'A choking world. Oxygen use +50%, but strange chemistry: science +60%.', feats: { ore: 0.12, ice: 0.12, crater: 0.1, vent: 0.08 }, solar: 0.9, oxyUse: 1.5, sci: 1.6, tf: 0.9, ground: [110, 120, 60], sky: [150, 160, 80] },
-  { name: 'Thalass', trait: 'Craters everywhere: lakes come early and big.', feats: { ore: 0.1, ice: 0.15, crater: 0.25, vent: 0.05 }, solar: 1, oxyUse: 1, sci: 1.1, tf: 1.1, ground: [90, 80, 110], sky: [130, 110, 160] },
+  { name: 'Ruddock', trait: 'A rusty world, nothing special. A good place to learn.', feats: { ore: 0.12, ice: 0.1, crater: 0.1, vent: 0.03 }, solar: 1, oxyUse: 1, sci: 1, tf: 1, foodUse: 1, food: 1, storms: 1, meteors: 1, lake: 4, ground: [150, 72, 44], sky: [196, 120, 80] },
+  { name: 'Hoarfell', trait: 'Frozen. Ice everywhere, but the sun is weak (solar −30%), crops grow slowly (−20%) and lakes wait for Moss. Few storms.', feats: { ore: 0.08, ice: 0.3, crater: 0.08, vent: 0.04 }, solar: 0.7, oxyUse: 1, sci: 1, tf: 1.2, foodUse: 1, food: 0.8, storms: 0.4, meteors: 1, lake: 5, ground: [150, 165, 185], sky: [150, 170, 200] },
+  { name: 'Sabulon', trait: 'Desert. Rich ore and a hot sun (solar +40%), almost no ice, and dust storms all the time.', feats: { ore: 0.25, ice: 0.03, crater: 0.12, vent: 0.03 }, solar: 1.4, oxyUse: 1, sci: 1, tf: 0.85, foodUse: 1, food: 1, storms: 2.5, meteors: 1, lake: 4, ground: [196, 150, 82], sky: [220, 180, 120] },
+  { name: 'Miasma', trait: 'A choking world. Oxygen use +50%, but strange chemistry: science +60%.', feats: { ore: 0.12, ice: 0.12, crater: 0.1, vent: 0.08 }, solar: 0.9, oxyUse: 1.5, sci: 1.6, tf: 0.9, foodUse: 1, food: 1, storms: 1.2, meteors: 0.8, lake: 4, ground: [110, 120, 60], sky: [150, 160, 80] },
+  { name: 'Thalass', trait: 'Craters everywhere. They fill into lakes early, at First Rain.', feats: { ore: 0.1, ice: 0.15, crater: 0.25, vent: 0.05 }, solar: 1, oxyUse: 1, sci: 1.1, tf: 1.1, foodUse: 1, food: 1.1, storms: 0.6, meteors: 1, lake: 3, ground: [90, 80, 110], sky: [130, 110, 160] },
+  { name: 'Verdance', trait: 'Old life clings on here: farms make 50% more and science +20%, but colonists eat 30% more.', feats: { ore: 0.1, ice: 0.12, crater: 0.12, vent: 0.03 }, solar: 1, oxyUse: 1, sci: 1.2, tf: 1, foodUse: 1.3, food: 1.5, storms: 0.8, meteors: 0.8, lake: 4, ground: [120, 105, 70], sky: [170, 160, 110] },
+  { name: 'Ferrum', trait: 'An iron world: ore on a third of the land and frequent meteors, but thin sun (solar −15%) and slow terraforming (−15%).', feats: { ore: 0.33, ice: 0.1, crater: 0.1, vent: 0.06 }, solar: 0.85, oxyUse: 1, sci: 1, tf: 0.85, foodUse: 1, food: 1, storms: 0.8, meteors: 3, lake: 4, ground: [95, 95, 105], sky: [140, 140, 160] },
 ];
 
 // Legacy shop: permanent upgrades bought with legacy from launched ships.

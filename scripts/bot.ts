@@ -41,6 +41,11 @@ function clone(s: S.State): S.State { return { ...s, res: { ...s.res }, tiles: s
 export function think(s: S.State) {
   // Once the Spaceport stands on a finished world, save everything for the ship.
   if (S.count(s, 'port') && S.stage(s) >= 8) return;
+  // No room for the Spaceport? Knock down the smallest building.
+  if (!S.canBuild(s, 'port') && bestTile(s, 'port') < 0 && s.res.metal >= S.buildCost(s, 'port')) {
+    let lo = -1; s.tiles.forEach((t, i) => { if (t.b && t.b !== 'hq' && S.open(s, i) && (lo < 0 || t.l < s.tiles[lo].l)) lo = i; });
+    if (lo >= 0) { S.demolish(s, lo); S.build(s, lo, 'port'); }
+  }
   // Research: buy the cheapest useful thing we can afford, a few at a time.
   for (let n = 0; n < 5; n++) {
     const opts = TECHS.filter(t => !S.canTech(s, t.id)).sort((a, b) => S.techCost(s, a.id) - S.techCost(s, b.id));

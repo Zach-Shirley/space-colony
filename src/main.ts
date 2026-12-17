@@ -76,7 +76,9 @@ const GUIDE: { text: string; done: () => boolean }[] = [
 
 function handle(ev: S.Ev[]) {
   for (const e of ev) {
-    if (e.t === 'ach') { const a = ACHS.find(x => x.id === e.id)!; toast(`🏅 ${a.name}: ${a.desc} (+2% everything)`, 'ach'); sfx.ach(); }
+    if (e.t === 'ach') { const a = ACHS.find(x => x.id === e.id)!; toast(`🏅 ${a.name} · +2%`, 'ach'); sfx.ach(); }
+    else if (e.t === 'storm') { toast('🌪 Dust storm! Solar drops to a third for 45 s'); sfx.err(); }
+    else if (e.t === 'meteor') { view.meteors.push({ i: e.i, t0: view.clock }); toast(`☄ Meteor strike! +${fmt(e.metal)} metal and fresh ore`); tone(120, 0.5, 'sawtooth', 0.04, 0.7); }
     else if (e.t === 'stage') showStage(e.k);
     else if (e.t === 'leave' && clock - leaveToast > 6) { leaveToast = clock; toast('⚠ Colonists are leaving: they need air and food!'); sfx.err(); }
   }
@@ -149,7 +151,7 @@ function worldPane() {
   <div class="sec">Terraforming</div><div class="stages">${stages}</div>
   <div class="sec">Colony ship</div>
   <div class="cargo"><div class="ds">Next world: <b>${next.name}</b>. ${next.trait}</div>
-  <div>${S.count(s, 'port') ? '✅ Spaceport built' : `🚀 Needs a Spaceport (research Starflight, then build it once the world reaches Meadows)`}</div>${cargo}
+  <div>${!S.count(s, 'port') && !S.canBuild(s, 'port') && !s.tiles.some((t, i) => !t.b && t.f !== 'crater' && S.open(s, i)) ? '⚠ No free tile for the Spaceport: demolish something to make room. ' : ''}${S.count(s, 'port') ? '✅ Spaceport built' : `🚀 Needs a Spaceport (research Starflight, then build it once the world reaches Meadows)`}</div>${cargo}
   <div>Launching from here earns <b>${gain} legacy 🌠</b>${k < 8 ? ' (more if you wait for later stages)' : ''}. You start the next world fresh but keep achievements and legacy.</div>
   <button class="btn go" data-launch="1" type="button" ${why ? 'disabled' : ''}>${why ?? (sure === 'launch' ? 'Tap again to launch' : 'Launch the colony ship')}</button></div>
   ${s.launches || s.legacy ? `<div class="sec">Legacy · ${s.legacy} 🌠 to spend</div><div class="list">${leg}</div>` : ''}
@@ -190,7 +192,7 @@ function renderCard(r: S.Rates) {
   const card = $('card');
   if (sel < 0) { card.hidden = true; cardSig = ''; return; }
   const t = s.tiles[sel], open = S.open(s, sel);
-  const featTxt = ({ none: '', ore: '◆ Ore: mines and drills make double here.', ice: '❄ Ice: oxygen plants make double here.', crater: '◯ Crater: nothing can be built here. It fills into a lake at the Lakes stage, and farms, domes and oxygen plants next to it make 30% more.', vent: '♨ Vent: a Fusion Plant here makes double power.' } as Record<string, string>)[t.f];
+  const featTxt = ({ none: '', ore: '◆ Ore: mines and drills make double here.', ice: '❄ Ice: oxygen plants make double here.', crater: '◯ Crater: nothing can be built here. It fills into a lake at the ${STAGES[S.planet(s).lake].name} stage, and farms, domes and oxygen plants next to it make 30% more.', vent: '♨ Vent: a Fusion Plant here makes double power.' } as Record<string, string>)[t.f];
   let html = '', sig = `${sel}|${t.b}|${t.l}|${sure}|${open}`;
   if (!open) html = `<h3>Unsurveyed land</h3><div class="stat">${featTxt}</div><div class="stat">Research ${S.size(s) < 7 ? 'Orbital Survey' : 'Deep Survey'} to open it.</div>`;
   else if (!t.b) {
@@ -342,6 +344,29 @@ function showAway(a: NonNullable<ReturnType<typeof S.offline>>) {
   handle(a.ev.filter(e => e.t !== 'leave'));
 }
 $('away-ok').onclick = () => { $('away').hidden = true; };
+
+// ---------- production breakdown (tap any resource chip) ----------
+function breakdown() {
+  const r = S.rates(s), names = { metal: '⛏️ Metal', food: '🌾 Food', oxy: '🫧 Oxygen', sci: '🔬 Science', tf: '🌍 Terraforming' } as Record<string, string>;
+  const ln = (a: string, v: string, neg = false) => `<div class="ln${neg ? ' neg' : ''}"><span>${a}</span><b>${v}</b></div>`;
+  const by = Object.entries(r.by) as [BId, NonNullable<S.Rates['by'][BId]>][];
+  let h = '';
+  for (const res of ['metal', 'food', 'oxy', 'sci', 'tf']) {
+    const rows = by.filter(([, x]) => x.out[res as 'metal']).sort((a, b) => b[1].out[res as 'metal']! - a[1].out[res as 'metal']!);
+    const use = res === 'food' ? r.use.food : res === 'oxy' ? r.use.oxy : 0;
+    if (!rows.length && !use) continue;
+    h += `<h4>${names[res]} · net ${rate(r.d[res as 'metal'])}</h4>` + rows.map(([b, x]) => ln(`${B[b].icon} ${B[b].name} ×${x.n}`, rate(x.out[res as 'metal']!))).join('') + (use ? ln(`👥 ${Math.floor(s.pop)} colonists breathe and eat`, rate(-use), true) : '');
+  }
+  h += `<h4>⚡ Power · ${fmt(r.supply)} made, ${fmt(r.demand)} used${r.power < 1 ? ` · buildings at ${Math.round(r.power * 100)}%` : ''}${r.storm ? ' · dust storm!' : ''}</h4>` +
+    by.filter(([, x]) => x.power).sort((a, b) => b[1].power - a[1].power).map(([b, x]) => ln(`${B[b].icon} ${B[b].name} ×${x.n}`, (x.power > 0 ? '+' : '') + fmt(x.power), x.power < 0)).join('');
+  h += `<h4>👥 Colonists · ${Math.floor(s.pop)} of ${fmt(r.housing)} homes · crew ${Math.round(r.staff * 100)}%</h4>` +
+    by.filter(([, x]) => x.housing).map(([b, x]) => ln(`${B[b].icon} ${B[b].name} ×${x.n}`, `${fmt(x.housing)} homes`)).join('') +
+    by.filter(([, x]) => x.crew).sort((a, b) => b[1].crew - a[1].crew).map(([b, x]) => ln(`${B[b].icon} ${B[b].name} ×${x.n}`, `${fmt(x.crew)} crew`)).join('');
+  h += `<p class="ds">Everything ×${S.globalMult(s).toFixed(2)} from achievements, legacy and stage bonuses.</p>`;
+  $('brk-body').innerHTML = h; $('brk').hidden = false;
+}
+$('chips').addEventListener('click', () => { if (started) { sfx.tap(); breakdown(); } });
+$('brk-ok').onclick = () => { $('brk').hidden = true; };
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { if (started) save(); return; }

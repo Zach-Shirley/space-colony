@@ -57,6 +57,24 @@ describe('colony sim', () => {
     expect(n.world).toBe(1); expect(n.legacy).toBeGreaterThan(0); expect(n.ach).toContain('launch');
     expect(S.stageAt(n, 1)).toBeGreaterThan(S.stageAt(s, 1));
   });
+  it('dust storms cut solar; meteors bring metal and ore', () => {
+    const s = S.newState(4); s.res.metal = 1000; const free = s.tiles.findIndex((t, i) => !t.b && t.f === 'none' && S.open(s, i));
+    S.build(s, free, 'solar'); const a = S.rates(s).supply;
+    s.storm = s.time + 10; const b = S.rates(s); expect(b.storm).toBe(true); expect(b.supply).toBeLessThan(a);
+    s.storm = 0; s.time = 200; s.nextEvent = 1; const ores = s.tiles.filter(t => t.f === 'ore').length;
+    let hits = 0; for (let n = 0; n < 40; n++) { s.nextEvent = 1; const ev = S.tick(s, 0.01); hits += ev.filter(e => e.t === 'meteor').length; }
+    expect(hits).toBeGreaterThan(0); expect(s.tiles.filter(t => t.f === 'ore').length).toBeGreaterThan(ores);
+  });
+  it('housing grows a bit less than linearly with level', () => {
+    const s = S.newState(4); s.res.metal = 1e9; const free = s.tiles.findIndex((t, i) => !t.b && t.f === 'none' && S.open(s, i));
+    const h0 = S.rates(s).housing; S.build(s, free, 'hab'); const h1 = S.rates(s).housing - h0;
+    for (let n = 0; n < 9; n++) S.upgrade(s, free);
+    const h10 = S.rates(s).housing - h0; expect(h10).toBeLessThan(h1 * 10); expect(h10).toBeGreaterThan(h1 * 5);
+  });
+  it('old saves without weather load fine', () => {
+    const raw = JSON.parse(JSON.stringify(S.newState(2))); delete raw.storm; delete raw.nextEvent;
+    const l = S.load(raw)!; expect(l.storm).toBe(0); expect(() => S.tick(l, 1)).not.toThrow();
+  });
   it('formats big numbers', () => {
     expect(fmt(0)).toBe('0'); expect(fmt(0.5)).toBe('0.5'); expect(fmt(999)).toBe('999');
     expect(fmt(1234)).toBe('1.23K'); expect(fmt(12.5e6)).toBe('12.5M'); expect(fmt(1e40)).toMatch(/e40/);

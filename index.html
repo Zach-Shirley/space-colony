@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#120c14" />
+  <meta name="description" content="Settle a barren planet, keep your colonists breathing, and terraform it green and blue." />
+  <title>Space Colony</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+</head>
+<body>
+  <div id="app">
+    <header id="top">
+      <div class="chips" id="chips"></div>
+      <div class="topbtns">
+        <button class="ib" id="pause-btn" type="button" aria-label="Pause">⏸</button>
+        <button class="ib" id="mute-btn" type="button" aria-label="Mute">🔊</button>
+      </div>
+    </header>
+    <main id="view">
+      <canvas id="cv"></canvas>
+      <div class="stagebar" id="stagebar"><div class="sb-name" id="sb-name"></div><div class="sb-track"><div class="sb-fill" id="sb-fill"></div></div></div>
+      <div class="guide" id="guide" hidden></div>
+      <div class="mode" id="mode" hidden></div>
+      <div class="card" id="card" hidden></div>
+      <div class="toasts" id="toasts"></div>
+    </main>
+    <section id="panel">
+      <nav class="tabs" id="tabs">
+        <button type="button" data-tab="build" class="on">🏗️ Build</button>
+        <button type="button" data-tab="research">🔬 Research<i class="dot" id="dot-research" hidden></i></button>
+        <button type="button" data-tab="world">🪐 World<i class="dot" id="dot-world" hidden></i></button>
+        <button type="button" data-tab="goals">🏅 Goals</button>
+      </nav>
+      <div class="pane" id="pane"></div>
+    </section>
+  </div>
+
+  <section class="overlay" id="title">
+    <div class="box">
+      <div class="logo">Space <b>Colony</b></div>
+      <p>Land on a dead world. Keep your colonists breathing. Turn the planet green and blue, then launch for the next one.</p>
+      <button class="big" id="play" type="button">Play</button>
+      <p class="small" id="title-note"></p>
+    </div>
+  </section>
+  <section class="overlay" id="paused" hidden>
+    <div class="box"><h2>Paused</h2><p>The colony waits for you.</p><button class="big" id="resume" type="button">Resume</button></div>
+  </section>
+  <section class="overlay" id="away" hidden>
+    <div class="box"><h2>Welcome back</h2><div id="away-body"></div><button class="big" id="away-ok" type="button">Collect</button></div>
+  </section>
+  <section class="overlay" id="banner" hidden>
+    <div class="box"><div class="kicker" id="bn-kick"></div><h2 id="bn-title"></h2><p id="bn-body"></p><button class="big" id="bn-ok" type="button">Onward</button></div>
+  </section>
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>

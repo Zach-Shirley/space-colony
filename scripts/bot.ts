@@ -1,0 +1,98 @@
+// A simulated player that plays the long arc and logs when each goal falls.
+// Run: npx esbuild scripts/bot.ts --bundle --platform=node --format=esm --outfile=bot.mjs && node bot.mjs [hours] [seed] [think-seconds]
+import { B, BId, STAGES, TECHS } from '../src/data';
+import * as S from '../src/sim';
+
+type Act = { kind: 'build'; i: number; b: BId } | { kind: 'up'; i: number };
+
+function value(s: S.State) {
+  const pop = s.pop;
+  const r0 = S.rates(s);
+  s.pop = Math.max(pop, r0.housing); // judge a layout by how it runs once it fills up
+  const r = S.rates(s);
+  s.pop = pop;
+  let v = Math.log(r.make.metal + 0.05) + 1.2 * Math.log(r.make.sci + 0.01);
+  if (s.techs.terra) v += 1.3 * Math.log(r.make.tf + 0.01);
+  v += 0.6 * Math.log(r.housing + 1);
+  if (r.d.food < 0) v -= 4 * Math.min(1, -r.d.food / (r.use.food + 1e-9));
+  if (r.d.oxy < 0) v -= 4 * Math.min(1, -r.d.oxy / (r.use.oxy + 1e-9));
+  if (r.power < 1) v += 4 * Math.log(r.power + 1e-3);
+  return v;
+}
+
+function bestTile(s: S.State, b: BId) {
+  let best = -1, bs = -Infinity;
+  for (let i = 0; i < S.N * S.N; i++) {
+    const t = s.tiles[i];
+    if (t.b || t.f === 'crater' || !S.open(s, i)) continue;
+    let sc = 0;
+    if (B[b].feat && t.f === B[b].feat) sc += 10;
+    else if (t.f !== 'none') sc -= 3; // keep special tiles for what they suit
+    if (b === 'smelter') sc += 3 * S.near(i).filter(j => s.tiles[j].b === 'mine' || s.tiles[j].b === 'drill').length;
+    if (b === 'mine' || b === 'drill') sc += S.near(i).filter(j => s.tiles[j].b === 'smelter').length * 3;
+    if (b === 'farm' || b === 'oxy' || b === 'dome') sc += S.near(i).some(j => s.tiles[j].f === 'crater') ? 2 : 0;
+    if (sc > bs) { bs = sc; best = i; }
+  }
+  return best;
+}
+
+function clone(s: S.State): S.State { return { ...s, res: { ...s.res }, tiles: s.tiles.map(t => ({ ...t })), techs: { ...s.techs }, ach: s.ach.slice() }; }
+
+export function think(s: S.State) {
+  // Once the Spaceport stands on a finished world, save everything for the ship.
+  if (S.count(s, 'port') && S.stage(s) >= 8) return;
+  // Research: buy the cheapest useful thing we can afford, a few at a time.
+  for (let n = 0; n < 5; n++) {
+    const opts = TECHS.filter(t => !S.canTech(s, t.id)).sort((a, b) => S.techCost(s, a.id) - S.techCost(s, b.id));
+    const t = opts[0]; if (!t || S.techCost(s, t.id) > s.res.sci) break;
+    S.buyTech(s, t.id);
+  }
+  for (let n = 0; n < 12; n++) {
+    const base = value(s), r = S.rates(s), mr = Math.max(0.05, r.make.metal);
+    const cands: { a: Act; cost: number }[] = [];
+    for (const b of S.ALL_B) if (!S.canBuild(s, b)) { const i = bestTile(s, b); if (i >= 0) cands.push({ a: { kind: 'build', i, b }, cost: S.buildCost(s, b) }); }
+    s.tiles.forEach((t, i) => { if (t.b && t.b !== 'port' && t.l < S.MAX_LEVEL && S.open(s, i)) cands.push({ a: { kind: 'up', i }, cost: S.upCost(s, i) }); });
+    let best: { a: Act; cost: number; sc: number } | null = null;
+    for (const c of cands) {
+      const x = clone(s); x.res.metal = Infinity;
+      if (c.a.kind === 'build') S.build(x, c.a.i, c.a.b); else S.upgrade(x, c.a.i);
+      let gain = value(x) - base;
+      if (c.a.kind === 'build' && c.a.b === 'port') gain = S.stage(s) >= 6 ? 50 : 0;
+      const sc = gain / (c.cost / mr + 20);
+      if (gain > 1e-4 && (!best || sc > best.sc)) best = { ...c, sc };
+    }
+    if (!best) break;
+    if (best.cost > s.res.metal) break; // save up for it
+    if (best.a.kind === 'build') S.build(s, best.a.i, best.a.b); else S.upgrade(s, best.a.i);
+  }
+}
+
+if (process.argv[1] && process.argv[1].includes('bot')) {
+  const hours = +(process.argv[2] ?? 4), seed = +(process.argv[3] ?? 7), every = +(process.argv[4] ?? 5);
+  let s = S.newState(seed, 0);
+  const log: string[] = [], seen = new Set<string>();
+  const mark = (what: string) => { if (!seen.has(what)) { seen.add(what); log.push(`${(s.total / 60).toFixed(1).padStart(6)} min  ${what}`); } };
+  let next = 0;
+  for (let t = 0; t < hours * 3600; t += 1) {
+    if (t >= next) { think(s); next = t + every; }
+    const ev = S.tick(s, 1);
+    for (const e of ev) {
+      if (e.t === 'stage') mark(`stage ${e.k} ${STAGES[e.k].name}  (pop ${Math.floor(s.pop)})`);
+      if (e.t === 'ach') mark(`achievement ${e.id}`);
+    }
+    for (const b of S.ALL_B) if (S.count(s, b)) mark(`first ${B[b].name}`);
+    if (S.size(s) > 5) mark(`map ${S.size(s)}x${S.size(s)}`);
+    if (!S.canLaunch(s) && S.stage(s) >= 8) {
+      const w = s.world; const n = S.launch(s)!; mark(`LAUNCH from world ${w} (legacy +${n.legacy})`); s = n;
+      // spend legacy
+      for (let k = 0; k < 20; k++) { const ids = ['l_all', 'l_tf', 'l_sci', 'l_cheap', 'l_start', 'l_off']; if (!ids.some(id => !S.buyLegacy(s, id))) break; }
+      next = 0;
+    }
+    if (t % 1800 === 0 && t) {
+      const r = S.rates(s);
+      log.push(`   [${t / 60} min] pop ${s.pop.toFixed(0)}/${r.housing.toFixed(0)} metal ${s.res.metal.toExponential(1)} +${r.make.metal.toExponential(1)}/s sci +${r.make.sci.toExponential(1)}/s tf +${r.make.tf.toExponential(1)}/s (${s.tf.toExponential(1)}) power ${(r.power * 100).toFixed(0)}% staff ${(r.staff * 100).toFixed(0)}% techs ${Object.values(s.techs).reduce((a, b) => a + b, 0)} built ${s.tiles.filter(t => t.b).length}`);
+    }
+  }
+  console.log(log.join('\n'));
+  console.log(`achievements ${s.ach.length}: ${s.ach.join(' ')}`);
+}

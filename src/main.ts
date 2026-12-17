@@ -1,0 +1,387 @@
+import './style.css';
+import { ACHS, B, BId, LEGACY, PLANETS, STAGES, TECHS } from './data';
+import { dur, fmt, rate } from './fmt';
+import { progress, View } from './render';
+import * as S from './sim';
+
+const KEY = 'space-colony.v1', MUTE = 'space-colony.muted';
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+// ---------- save ----------
+function readSave(): S.State | null {
+  try { const raw = localStorage.getItem(KEY); return raw ? S.load(JSON.parse(raw)) : null; } catch { return null; }
+}
+let hadSave = false;
+let s: S.State = (() => { const x = readSave(); hadSave = !!x; return x ?? S.newState(); })();
+function save() {
+  if ((window as unknown as { __scNoSave?: boolean }).__scNoSave) return;
+  s.last = Date.now();
+  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage full or blocked */ }
+}
+
+// ---------- sound ----------
+let muted = localStorage.getItem(MUTE) === '1';
+let actx: AudioContext | null = null;
+function audio() {
+  if (muted) return null;
+  if (!actx) { try { actx = new AudioContext(); } catch { return null; } }
+  if (actx.state === 'suspended') actx.resume();
+  return actx;
+}
+function tone(f: number, d = 0.09, type: OscillatorType = 'sine', vol = 0.05, when = 0) {
+  const a = audio(); if (!a) return;
+  const o = a.createOscillator(), g = a.createGain(), t = a.currentTime + when;
+  o.type = type; o.frequency.setValueAtTime(f, t);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + d + 0.02);
+}
+const sfx = {
+  build: () => { tone(330, 0.08, 'triangle'); tone(495, 0.12, 'triangle', 0.05, 0.06); },
+  up: () => { tone(440, 0.07, 'triangle'); tone(660, 0.1, 'triangle', 0.05, 0.05); tone(880, 0.12, 'triangle', 0.04, 0.1); },
+  tech: () => { tone(523, 0.1, 'sine'); tone(784, 0.16, 'sine', 0.05, 0.08); },
+  err: () => tone(150, 0.12, 'square', 0.03),
+  ach: () => [659, 784, 988, 1319].forEach((f, i) => tone(f, 0.18, 'sine', 0.045, i * 0.08)),
+  stage: () => [392, 494, 587, 784, 988].forEach((f, i) => tone(f, 0.35, 'sine', 0.05, i * 0.12)),
+  tap: () => tone(700, 0.03, 'sine', 0.02),
+};
+function setMute(m: boolean) {
+  muted = m; localStorage.setItem(MUTE, m ? '1' : '0');
+  $('mute-btn').textContent = m ? '🔇' : '🔊';
+  if (m && actx) actx.suspend();
+}
+
+// ---------- ui state ----------
+const view = new View($<HTMLCanvasElement>('cv'));
+let started = false, paused = false, tab = 'build', mode: BId | null = null, sel = -1, sure = '';
+let last = performance.now(), clock = 0, uiTimer = 0, leaveToast = 0;
+let pendingAway: ReturnType<typeof S.offline> | null = null;
+
+function toast(text: string, cls = '') {
+  const el = document.createElement('div'); el.className = 'toast ' + cls; el.textContent = text;
+  const box = $('toasts'); box.appendChild(el);
+  while (box.children.length > 3) box.firstChild!.remove();
+  setTimeout(() => el.remove(), 3100);
+}
+
+const GUIDE: { text: string; done: () => boolean }[] = [
+  { text: 'Build a <b>Mine</b> on an ore tile ◆ for metal. Pick Mine in the Build list, then tap a tile.', done: () => S.count(s, 'mine') > 0 },
+  { text: 'Colonists need air. Build an <b>Oxygen Plant</b>, best on ice ❄.', done: () => S.count(s, 'oxy') > 0 },
+  { text: 'And food: build a <b>Hydro Farm</b>.', done: () => S.count(s, 'farm') > 0 },
+  { text: 'Buildings draw power ⚡. Build a <b>Solar Array</b> before you run short.', done: () => S.count(s, 'solar') > 0 },
+  { text: 'Build a <b>Habitat</b> so more colonists can land and crew your buildings.', done: () => S.count(s, 'hab') > 0 },
+  { text: 'Build a <b>Research Lab</b> for science.', done: () => S.count(s, 'lab') > 0 },
+  { text: 'Open <b>Research</b> and buy <b>Air Processors</b>.', done: () => !!s.techs.terra },
+  { text: 'Build an <b>Air Processor</b>. Watch the planet change: the globe, top left, will turn green and blue.', done: () => S.count(s, 'terra') > 0 },
+];
+
+function handle(ev: S.Ev[]) {
+  for (const e of ev) {
+    if (e.t === 'ach') { const a = ACHS.find(x => x.id === e.id)!; toast(`🏅 ${a.name}: ${a.desc} (+2% everything)`, 'ach'); sfx.ach(); }
+    else if (e.t === 'stage') showStage(e.k);
+    else if (e.t === 'leave' && clock - leaveToast > 6) { leaveToast = clock; toast('⚠ Colonists are leaving: they need air and food!'); sfx.err(); }
+  }
+}
+
+function showStage(k: number) {
+  if (k <= s.seen) return;
+  s.seen = k; sfx.stage();
+  $('bn-kick').textContent = `${S.planet(s).name} · stage ${k} of ${STAGES.length - 1}`;
+  $('bn-title').textContent = STAGES[k].name;
+  $('bn-body').textContent = STAGES[k].perk + (k === STAGES.length - 1 ? ' The planet is alive. Build a Spaceport and launch for the next world.' : '');
+  $('banner').hidden = false;
+}
+
+// ---------- top bar ----------
+function chips(r: S.Rates) {
+  const pw = r.supply - r.demand;
+  const list = [
+    ['⛏️', fmt(s.res.metal), rate(r.d.metal), r.d.metal < 0, false, 'Metal'],
+    ['🌾', fmt(s.res.food), rate(r.d.food), r.d.food < 0, s.res.food < 5 && r.d.food < 0, 'Food'],
+    ['🫧', fmt(s.res.oxy), rate(r.d.oxy), r.d.oxy < 0, s.res.oxy < 5 && r.d.oxy < 0, 'Oxygen'],
+    ['🔬', fmt(s.res.sci), rate(r.d.sci), false, false, 'Science'],
+    ['⚡', `${fmt(r.demand)}`, `/${fmt(r.supply)}`, pw < 0, pw < 0, 'Power used / made'],
+    ['👥', `${Math.floor(s.pop)}`, `/${fmt(r.housing)}${r.staff < 0.999 ? ` · crew ${Math.round(r.staff * 100)}%` : ''}`, r.staff < 0.999, false, 'Colonists / homes'],
+  ] as const;
+  $('chips').innerHTML = list.map(([i, v, sub, neg, warn, title]) => `<div class="chip${neg ? ' neg' : ''}${warn ? ' warn' : ''}" title="${title}">${i}<b>${v}</b><small>${sub}</small></div>`).join('');
+}
+
+// ---------- panes ----------
+function buildPane(r: S.Rates) {
+  const rows = S.ALL_B.map(id => {
+    const d = B[id], why = S.canBuild(s, id), cost = S.buildCost(s, id), afford = s.res.metal >= cost;
+    if (why && d.tech && !s.techs[d.tech] && TECHS.find(t => t.id === d.tech)!.needs && !s.techs[TECHS.find(t => t.id === d.tech)!.needs!]) return '';
+    const out = d.out ? Object.entries(d.out).map(([k, v]) => `${v}${({ metal: ' metal', food: ' food', oxy: ' air', sci: ' science', tf: ' terraform' } as Record<string, string>)[k]}/s`).join(', ') : '';
+    const extra = [d.power > 0 ? `+${d.power} ⚡` : d.power < 0 ? `${d.power} ⚡` : '', d.crew ? `${d.crew} crew` : '', d.housing ? `${d.housing} homes` : '', out].filter(Boolean).join(' · ');
+    return `<button class="item${mode === id ? ' sel' : ''}${why ? ' lock' : ''}" data-b="${id}" type="button"><span class="ic">${d.icon}</span><span><div class="nm">${d.name}</div><div class="ds">${why ? why + ' · ' : ''}${d.desc}<br>${extra}</div></span><span class="pr${afford ? '' : ' no'}">${why === 'Only one' ? 'built' : fmt(cost) + ' ⛏️'}</span></button>`;
+  }).join('');
+  void r;
+  return `<div class="list">${rows}</div>`;
+}
+
+function researchPane() {
+  const avail: string[] = [], later: string[] = [], done: string[] = [];
+  for (const t of TECHS) {
+    const n = s.techs[t.id] ?? 0, max = S.techMax(t.id), why = S.canTech(s, t.id), cost = S.techCost(s, t.id);
+    const tier = max > 1 ? ` <small>${n}/${max}</small>` : '';
+    const html = `<button class="item${why === 'Done' ? ' done' : why ? ' lock' : ''}" data-tech="${t.id}" type="button"><span class="ic">${why === 'Done' ? '✅' : max > 1 ? '📈' : '🔓'}</span><span><div class="nm">${t.name}${tier}</div><div class="ds">${why && why !== 'Done' ? why + ' · ' : ''}${t.desc}</div></span><span class="pr${s.res.sci >= cost ? '' : ' no'}">${why === 'Done' ? '' : fmt(cost) + ' 🔬'}</span></button>`;
+    (why === 'Done' ? done : why ? later : avail).push(html);
+  }
+  return `<div class="sec">Available</div><div class="list">${avail.join('') || '<p class="ds">Nothing right now.</p>'}</div>` +
+    (later.length ? `<div class="sec">Later</div><div class="list">${later.join('')}</div>` : '') +
+    (done.length ? `<div class="sec">Done</div><div class="list">${done.join('')}</div>` : '');
+}
+
+function worldPane() {
+  const p = S.planet(s), k = S.stage(s), why = S.canLaunch(s), c = S.shipCost(s), gain = S.legacyGain(s);
+  const stages = STAGES.map((st, i) => {
+    const cls = i < k ? 'past' : i === k ? 'now' : '';
+    let bar = '';
+    if (i === k + 1) { const a = S.stageAt(s, k), b = S.stageAt(s, i); bar = `<div class="bar"><i style="width:${Math.min(100, (s.tf - a) / (b - a) * 100)}%"></i></div>`; }
+    return `<div class="${cls}"><b>${i < k ? '✓' : i === k ? '●' : '○'} ${st.name}</b> ${i ? `· ${fmt(S.stageAt(s, i))}` : ''}<br>${st.perk}${bar}</div>`;
+  }).join('');
+  const cargo = (['metal', 'food', 'sci'] as const).map(r => `<div>${({ metal: '⛏️ Metal', food: '🌾 Food', sci: '🔬 Science' })[r]}: ${fmt(s.res[r])} / ${fmt(c[r])}<div class="bar"><i style="width:${Math.min(100, s.res[r] / c[r] * 100)}%"></i></div></div>`).join('');
+  const leg = LEGACY.map(l => {
+    const n = s.lbuy[l.id] ?? 0, cost = S.legacyCost(s, l.id), max = n >= l.max;
+    return `<button class="item${max ? ' done' : ''}" data-leg="${l.id}" type="button"><span class="ic">🌠</span><span><div class="nm">${l.name} <small>${n}/${l.max}</small></div><div class="ds">${l.desc}</div></span><span class="pr${s.legacy >= cost ? '' : ' no'}">${max ? '' : cost + ' 🌠'}</span></button>`;
+  }).join('');
+  const next = PLANETS[(s.world + 1) % PLANETS.length];
+  return `<div class="worldtop"><canvas id="globe-big" width="110" height="110"></canvas><div><h3>${p.name}</h3><p>${p.trait}</p><p>World ${s.world + 1} · ${fmt(s.tf)} terraform points · ${dur(s.time)} here</p></div></div>
+  <div class="sec">Terraforming</div><div class="stages">${stages}</div>
+  <div class="sec">Colony ship</div>
+  <div class="cargo"><div class="ds">Next world: <b>${next.name}</b>. ${next.trait}</div>
+  <div>${S.count(s, 'port') ? '✅ Spaceport built' : `🚀 Needs a Spaceport (research Starflight, then build it once the world reaches Meadows)`}</div>${cargo}
+  <div>Launching from here earns <b>${gain} legacy 🌠</b>${k < 8 ? ' (more if you wait for later stages)' : ''}. You start the next world fresh but keep achievements and legacy.</div>
+  <button class="btn go" data-launch="1" type="button" ${why ? 'disabled' : ''}>${why ?? (sure === 'launch' ? 'Tap again to launch' : 'Launch the colony ship')}</button></div>
+  ${s.launches || s.legacy ? `<div class="sec">Legacy · ${s.legacy} 🌠 to spend</div><div class="list">${leg}</div>` : ''}
+  <div class="sec">Record</div><div class="stats">Ships launched: ${s.launches} · Best colony: ${fmt(Math.floor(s.best.pop))} · Time played: ${dur(s.total)}<br>Offline progress: up to ${S.offlineCap(s) / 3600} hours at ${Math.round(S.offlineRate(s) * 100)}% speed.</div>`;
+}
+
+function goalsPane() {
+  const got = new Set(s.ach);
+  return `<p class="goal-sum">${got.size} of ${ACHS.length} · each one adds +2% to everything (now +${got.size * 2}%)</p><div class="list">` +
+    ACHS.map(a => `<div class="item${got.has(a.id) ? '' : ' lock'}"><span class="ic">${got.has(a.id) ? '🏅' : '◇'}</span><span><div class="nm">${a.name}</div><div class="ds">${a.desc}</div></span><span></span></div>`).join('') + '</div>';
+}
+
+let paneSig = '';
+function renderPane(r: S.Rates, force = false) {
+  const aff = (n: number, have: number) => (have >= n ? 1 : 0);
+  const sig = tab + '|' + mode + '|' + sure + '|' + (tab === 'build' ? S.ALL_B.map(b => `${aff(S.buildCost(s, b), s.res.metal)}${S.canBuild(s, b) ?? ''}`).join() :
+    tab === 'research' ? TECHS.map(t => `${aff(S.techCost(s, t.id), s.res.sci)}${s.techs[t.id] ?? 0}${S.canTech(s, t.id) ?? ''}`).join() :
+      tab === 'world' ? `${Math.floor(clock * 2)}` : s.ach.length);
+  if (!force && sig === paneSig) {
+    if (tab === 'world') drawBigGlobe();
+    return;
+  }
+  paneSig = sig;
+  const pane = $('pane'), top = pane.scrollTop;
+  pane.innerHTML = tab === 'build' ? buildPane(r) : tab === 'research' ? researchPane() : tab === 'world' ? worldPane() : goalsPane();
+  pane.scrollTop = top;
+  if (tab === 'world') drawBigGlobe();
+}
+function drawBigGlobe() {
+  const cv = document.getElementById('globe-big') as HTMLCanvasElement | null; if (!cv) return;
+  const tmp = document.createElement('canvas'); view.globe(s, clock, 110, tmp);
+  const g = cv.getContext('2d')!; g.clearRect(0, 0, 110, 110); g.drawImage(tmp, 0, 0);
+}
+
+// ---------- tile card ----------
+let cardSig = '';
+function renderCard(r: S.Rates) {
+  const card = $('card');
+  if (sel < 0) { card.hidden = true; cardSig = ''; return; }
+  const t = s.tiles[sel], open = S.open(s, sel);
+  const featTxt = ({ none: '', ore: '◆ Ore: mines and drills make double here.', ice: '❄ Ice: oxygen plants make double here.', crater: '◯ Crater: nothing can be built here. It fills into a lake at the Lakes stage, and farms, domes and oxygen plants next to it make 30% more.', vent: '♨ Vent: a Fusion Plant here makes double power.' } as Record<string, string>)[t.f];
+  let html = '', sig = `${sel}|${t.b}|${t.l}|${sure}|${open}`;
+  if (!open) html = `<h3>Unsurveyed land</h3><div class="stat">${featTxt}</div><div class="stat">Research ${S.size(s) < 7 ? 'Orbital Survey' : 'Deep Survey'} to open it.</div>`;
+  else if (!t.b) {
+    const opts = S.ALL_B.filter(b => !S.canBuild(s, b));
+    sig += '|' + opts.map(b => (s.res.metal >= S.buildCost(s, b) ? 1 : 0)).join('');
+    html = `<h3>${t.f === 'crater' ? (S.stage(s) >= 4 ? 'Lake' : 'Crater') : 'Open ground'}</h3><div class="stat">${featTxt || 'Flat ground. Anything can go here.'}</div>` +
+      (t.f === 'crater' ? '' : `<div class="row" style="flex-wrap:wrap">${opts.map(b => `<button class="btn" data-quick="${b}" type="button" ${s.res.metal >= S.buildCost(s, b) ? '' : 'disabled'}>${B[b].icon} ${fmt(S.buildCost(s, b))}</button>`).join('')}</div>`);
+  } else {
+    const d = B[t.b], up = S.upCost(s, sel), canUp = s.res.metal >= up && t.l < S.MAX_LEVEL && t.b !== 'port';
+    sig += '|' + (canUp ? 1 : 0) + '|' + Math.round(r.tileOut[sel] * 10);
+    const outs = d.out ? Object.keys(d.out).map(k => `${({ metal: '⛏️', food: '🌾', oxy: '🫧', sci: '🔬', tf: '🌍' } as Record<string, string>)[k]} ${fmt(r.tileOut[sel] * (d.out as Record<string, number>)[k] / Math.max(...Object.values(d.out!)))}/s`).join(' · ') : '';
+    const pw = d.power > 0 ? `+${fmt(d.power * t.l)} ⚡ base` : d.power < 0 ? `uses ${fmt(-d.power * t.l)} ⚡` : '';
+    const extra = [outs, pw, d.crew ? `${fmt(d.crew * t.l * 0.8 ** (s.techs.b_crew ?? 0))} crew` : '', d.housing ? `${fmt(d.housing * t.l)} homes base` : ''].filter(Boolean).join(' · ');
+    html = `<h3>${d.icon} ${d.name} <small>level ${t.l}</small></h3><div class="stat">${d.desc}</div><div class="stat">${extra}</div>${featTxt ? `<div class="stat">${featTxt}</div>` : ''}
+      <div class="row">${t.b === 'port' ? '' : `<button class="btn go flex" data-up="1" type="button" ${canUp ? '' : 'disabled'}>${t.l >= S.MAX_LEVEL ? 'Max level' : `Upgrade · ${fmt(up)} ⛏️`}</button>`}
+      ${t.b === 'hq' ? '' : `<button class="btn" data-del="1" type="button">${sure === 'del' ? 'Sure? No refund' : 'Demolish'}</button>`}</div>`;
+  }
+  card.hidden = false;
+  if (sig !== cardSig) { cardSig = sig; card.innerHTML = `<button class="x" data-close="1" type="button" aria-label="Close">×</button>` + html; }
+}
+
+function updateGuide() {
+  while (s.goal < GUIDE.length && GUIDE[s.goal].done()) { s.goal++; if (s.goal === GUIDE.length) toast('You have the basics. Keep growing and terraforming!'); }
+  const g = $('guide');
+  const show = started && s.goal < GUIDE.length && sel < 0;
+  g.hidden = !show;
+  if (show) g.innerHTML = `<b>Step ${s.goal + 1}/${GUIDE.length}.</b> ${GUIDE[s.goal].text}`;
+}
+
+function updateMode() {
+  const m = $('mode');
+  if (!mode) { m.hidden = true; return; }
+  m.hidden = false;
+  m.innerHTML = `<span>${B[mode].icon} Tap a tile to build · ${fmt(S.buildCost(s, mode))} ⛏️</span><button type="button" id="mode-x">Done</button>`;
+  $('mode-x').onclick = () => { mode = null; updateMode(); renderPane(S.rates(s), true); };
+}
+
+function ui(force = false) {
+  const r = S.rates(s);
+  chips(r);
+  renderPane(r, force);
+  renderCard(r);
+  updateGuide();
+  const k = S.stage(s), u = progress(s);
+  if (started && k > s.seen) showStage(k);
+  $('sb-name').textContent = `${S.planet(s).name} · ${STAGES[k].name}${k < STAGES.length - 1 ? ` → ${STAGES[k + 1].name}` : ' 🌍'}`;
+  ($('sb-fill') as HTMLElement).style.width = `${k >= STAGES.length - 1 ? 100 : ((u * (STAGES.length - 1)) % 1) * 100}%`;
+  $('dot-research').hidden = !TECHS.some(t => !S.canTech(s, t.id) && s.res.sci >= S.techCost(s, t.id));
+  $('dot-world').hidden = !(S.canLaunch(s) === null || LEGACY.some(l => (s.lbuy[l.id] ?? 0) < l.max && s.legacy >= S.legacyCost(s, l.id)));
+}
+
+// ---------- actions ----------
+function tryBuild(i: number, b: BId) {
+  const ev: S.Ev[] = [];
+  const err = S.build(s, i, b, ev);
+  if (err) { toast(err); sfx.err(); return false; }
+  sfx.build(); handle(ev); save(); return true;
+}
+
+$('pane').addEventListener('click', e => {
+  const el = (e.target as HTMLElement).closest('button') as HTMLElement | null; if (!el) return;
+  if (el.dataset.b) {
+    const b = el.dataset.b as BId, why = S.canBuild(s, b);
+    if (why) { toast(why); sfx.err(); return; }
+    mode = mode === b ? null : b; sel = -1; sfx.tap(); updateMode(); ui(true);
+  } else if (el.dataset.tech) {
+    const err = S.buyTech(s, el.dataset.tech);
+    if (err) { if (err !== 'Done') { toast(err); sfx.err(); } return; }
+    sfx.tech(); toast(`Researched ${TECHS.find(t => t.id === el.dataset.tech)!.name}`); save(); ui(true);
+  } else if (el.dataset.leg) {
+    const err = S.buyLegacy(s, el.dataset.leg);
+    if (err) { toast(err); sfx.err(); return; }
+    sfx.tech(); save(); ui(true);
+  } else if (el.dataset.launch) {
+    if (sure !== 'launch') { sure = 'launch'; ui(true); return; }
+    sure = '';
+    const n = S.launch(s); if (!n) return;
+    const from = S.planet(s).name;
+    s = n; sel = -1; mode = null; view.walkers = []; view.zoom = 0;
+    sfx.stage(); save();
+    $('bn-kick').textContent = `Launched from ${from}`;
+    $('bn-title').textContent = `Welcome to ${S.planet(s).name}`;
+    $('bn-body').textContent = `${S.planet(s).trait} You have ${s.legacy} legacy 🌠 to spend in the World tab.`;
+    $('banner').hidden = false; ui(true);
+  }
+});
+
+$('card').addEventListener('click', e => {
+  const el = (e.target as HTMLElement).closest('button') as HTMLElement | null; if (!el) return;
+  if (el.dataset.close) { sel = -1; sure = ''; }
+  else if (el.dataset.quick) { if (tryBuild(sel, el.dataset.quick as BId)) { /* keep the card on the new building */ } }
+  else if (el.dataset.up) {
+    const err = S.upgrade(s, sel); if (err) { toast(err); sfx.err(); } else { sfx.up(); save(); }
+  } else if (el.dataset.del) {
+    if (sure !== 'del') { sure = 'del'; } else { S.demolish(s, sel); sure = ''; save(); }
+  }
+  ui(true);
+});
+
+$('tabs').addEventListener('click', e => {
+  const el = (e.target as HTMLElement).closest('button') as HTMLElement | null; if (!el?.dataset.tab) return;
+  tab = el.dataset.tab; sure = '';
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b === el));
+  $('pane').scrollTop = 0; sfx.tap(); ui(true);
+});
+
+const cv = $<HTMLCanvasElement>('cv');
+cv.addEventListener('pointerdown', e => {
+  if (!started) return;
+  const rect = cv.getBoundingClientRect(), i = view.tileAt(e.clientX - rect.left, e.clientY - rect.top);
+  sure = '';
+  if (i < 0) { sel = -1; ui(true); return; }
+  if (mode) {
+    const t = s.tiles[i];
+    if (t.b || !S.open(s, i) || t.f === 'crater') { mode = null; updateMode(); sel = i; sfx.tap(); ui(true); return; }
+    if (tryBuild(i, mode) && s.res.metal < S.buildCost(s, mode)) { mode = null; updateMode(); }
+    else updateMode();
+    ui(true); return;
+  }
+  sel = sel === i ? -1 : i; sfx.tap(); ui(true);
+});
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if (mode) { mode = null; updateMode(); } else sel = -1; ui(true); }
+  if (e.key === 'p' || e.key === 'P') setPaused(!paused);
+});
+
+function setPaused(p: boolean) {
+  if (!started) return;
+  paused = p; $('paused').hidden = !p; $('pause-btn').textContent = p ? '▶' : '⏸';
+}
+$('pause-btn').onclick = () => setPaused(!paused);
+$('resume').onclick = () => setPaused(false);
+$('mute-btn').onclick = () => setMute(!muted);
+$('bn-ok').onclick = () => { $('banner').hidden = true; };
+
+// ---------- offline progress ----------
+function away(secs: number) {
+  if (secs < 60) return null;
+  const res = S.offline(s, secs);
+  S.award(s, 'away', res.ev);
+  return res;
+}
+function showAway(a: NonNullable<ReturnType<typeof S.offline>>) {
+  const g = a.gain;
+  $('away-body').innerHTML = `<p>You were gone ${dur(a.secs)}${a.secs >= S.offlineCap(s) ? ' (the cap)' : ''}. The colony kept working at ${Math.round(S.offlineRate(s) * 100)}% speed.</p>
+    <div class="awaygrid"><span>⛏️ Metal</span><b>+${fmt(g.metal)}</b><span>🔬 Science</span><b>+${fmt(g.sci)}</b><span>🌾 Food</span><b>${g.food >= 0 ? '+' : ''}${fmt(g.food)}</b><span>🫧 Oxygen</span><b>${g.oxy >= 0 ? '+' : ''}${fmt(g.oxy)}</b><span>🌍 Terraforming</span><b>+${fmt(g.tf)}</b><span>👥 Colonists</span><b>${g.pop >= 0 ? '+' : ''}${fmt(g.pop)}</b></div>`;
+  $('away').hidden = false;
+  handle(a.ev.filter(e => e.t !== 'leave'));
+}
+$('away-ok').onclick = () => { $('away').hidden = true; };
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (started) save(); return; }
+  if (!started) return;
+  const a = away((Date.now() - s.last) / 1000);
+  if (a) showAway(a);
+  last = performance.now();
+});
+window.addEventListener('pagehide', () => { if (started) save(); });
+
+// ---------- title ----------
+if (hadSave) {
+  $('play').textContent = 'Continue';
+  $('title-note').textContent = `${S.planet(s).name} · ${STAGES[S.stage(s)].name} · ${Math.floor(s.pop)} colonists`;
+  pendingAway = away((Date.now() - s.last) / 1000);
+} else $('title-note').textContent = 'Saves automatically on this device. Keeps working while you\'re away.';
+$('play').onclick = () => {
+  $('title').hidden = true; started = true; audio(); last = performance.now();
+  if (pendingAway) { showAway(pendingAway); pendingAway = null; }
+  save(); ui(true);
+};
+setMute(muted);
+
+// ---------- loop ----------
+function frame(now: number) {
+  const dt = Math.min(0.25, (now - last) / 1000); last = now; clock += dt;
+  if (started && !paused) handle(S.tick(s, dt));
+  view.draw(s, S.rates(s), { sel, mode, t: clock, dt });
+  uiTimer -= dt;
+  if (uiTimer <= 0) { uiTimer = 0.25; ui(); }
+  requestAnimationFrame(frame);
+}
+function resize() { view.resize(); }
+window.addEventListener('resize', resize);
+resize(); ui(true);
+setInterval(() => { if (started) save(); }, 5000);
+requestAnimationFrame(frame);
+
+// Test hook.
+(window as unknown as Record<string, unknown>).__sc = {
+  get s() { return s; }, set s(v: S.State) { s = v; }, S, view, save, ui: () => ui(true),
+  get state() { return { started, paused, tab, mode, sel }; },
+};

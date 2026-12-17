@@ -1,6 +1,6 @@
 # Space Colony
 
-**Status: v1.1 (December 2026).** An idle colony sim for desktop and phones.
+**Status: v1.2 (December 2026).** An idle colony sim for desktop and phones.
 
 Land on a dead world with one lander and three colonists. Build mines, solar arrays, oxygen plants, farms, habitats and labs on a small grid, and keep everyone breathing and fed. Research opens new buildings and more land. Air processors terraform the planet: over a long arc it gets air, clouds, rain, lakes, moss, meadows and forests, and the map and the globe turn from rust to green and blue. Once it's alive, build a spaceport and launch a colony ship to the next world.
 
@@ -15,13 +15,14 @@ Land on a dead world with one lander and three colonists. Build mines, solar arr
 - **Power** ⚡: most buildings draw power. If you use more than you make, everything that draws power slows down.
 - **Tiles matter:** mines and drills make double on ore ◆, oxygen plants on ice ❄, fusion plants on a vent ♨. Craters can't be built on, but at the Lakes stage they fill with water and boost the farms, biodomes and oxygen plants next to them. A smelter boosts every mine and drill next to it.
 - **Weather:** dust storms cut solar power to a third for 45 seconds (wind turbines spin faster) until the planet has lakes; meteors strike empty ground, bringing metal and leaving a fresh ore deposit.
+- **Sound:** soft tones for building and research, a rising chime for each stage, a wind gust for dust storms and a whistle and thump for meteors. 🔊 mutes it all.
 - **Production breakdown:** tap the resource bar at the top to see what each building type makes, draws and needs, and where your colonists' air and food go.
 - **Research** 🔬 is a shop: one-off unlocks (new buildings, more land) and tiered boosts that get pricier each tier.
 - **Terraforming** 🌍 has 8 stages. Each stage changes the rules a little (less oxygen needed, better farms, wind power, then free air).
 - **Colony ship:** from the Meadows stage you can build a spaceport and launch with a cargo of metal, food and science. You start the next world fresh, with a new map and a different planet (7 kinds: frozen, desert, toxic, cratered, overgrown, iron, and the rusty first one), each with its own sun, crops, weather and lake timing, and earn **legacy** 🌠 to spend on permanent upgrades. Later worlds need more terraforming.
 - If the map is full when it's time for the spaceport, demolish something to make room.
 - **Achievements:** 22 of them, each worth +2% to everything.
-- **Offline:** the colony keeps working while you're away, at half speed, for up to 8 hours (legacy can raise both). You see what it made when you come back.
+- **Offline:** the colony keeps working while you're away, at a quarter of its speed, for up to 8 hours (legacy can raise both). You see what it made when you come back.
 - ⏸ pauses (or press P). 🔊 mutes, and the setting is remembered. Saves automatically on this device.
 
 ## Run it locally

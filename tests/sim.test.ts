@@ -33,10 +33,10 @@ describe('colony sim', () => {
     for (let i = 0; i < 600; i++) S.tick(s, 1);
     expect(s.pop).toBeGreaterThanOrEqual(2); expect(s.pop).toBeLessThan(5);
   });
-  it('offline progress is capped and runs at half speed', () => {
+  it('offline progress is capped and runs at quarter speed', () => {
     const a = S.newState(5), b = S.newState(5);
     const r1 = S.offline(a, 3600);
-    expect(r1.sim).toBeCloseTo(1800);
+    expect(r1.sim).toBeCloseTo(900);
     const r2 = S.offline(b, 1e9);
     expect(r2.secs).toBe(8 * 3600);
   });

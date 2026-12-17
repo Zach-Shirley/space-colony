@@ -368,7 +368,7 @@ export function buyLegacy(s: State, id: string): string | null {
 
 // Offline progress: capped, at a reduced rate. Returns what changed.
 export const offlineCap = (s: State) => (8 + 4 * (s.lbuy.l_off ?? 0)) * 3600;
-export const offlineRate = (s: State) => 0.5 + 0.1 * (s.lbuy.l_off ?? 0);
+export const offlineRate = (s: State) => 0.25 + 0.05 * (s.lbuy.l_off ?? 0);
 export function offline(s: State, seconds: number) {
   const secs = Math.min(Math.max(0, seconds), offlineCap(s));
   const before = { ...s.res, pop: s.pop, tf: s.tf, k: stage(s) };

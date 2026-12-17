@@ -38,7 +38,7 @@ function bestTile(s: S.State, b: BId) {
 
 function clone(s: S.State): S.State { return { ...s, res: { ...s.res }, tiles: s.tiles.map(t => ({ ...t })), techs: { ...s.techs }, ach: s.ach.slice() }; }
 
-export function think(s: S.State) {
+export function think(s: S.State, sloppy = false) {
   // Once the Spaceport stands on a finished world, save everything for the ship.
   if (S.count(s, 'port') && S.stage(s) >= 8) return;
   // No room for the Spaceport? Knock down the smallest building.
@@ -49,7 +49,9 @@ export function think(s: S.State) {
   // Research: buy the cheapest useful thing we can afford, a few at a time.
   for (let n = 0; n < 5; n++) {
     const opts = TECHS.filter(t => !S.canTech(s, t.id)).sort((a, b) => S.techCost(s, a.id) - S.techCost(s, b.id));
-    const t = opts[0]; if (!t || S.techCost(s, t.id) > s.res.sci) break;
+    const afford = opts.filter(t => S.techCost(s, t.id) <= s.res.sci);
+    // A person buys whatever catches their eye, not always the cheapest.
+    const t = sloppy ? afford[Math.floor(Math.random() * afford.length)] : opts[0]; if (!t || S.techCost(s, t.id) > s.res.sci) break;
     S.buyTech(s, t.id);
   }
   for (let n = 0; n < 12; n++) {
@@ -58,6 +60,7 @@ export function think(s: S.State) {
     for (const b of S.ALL_B) if (!S.canBuild(s, b)) { const i = bestTile(s, b); if (i >= 0) cands.push({ a: { kind: 'build', i, b }, cost: S.buildCost(s, b) }); }
     s.tiles.forEach((t, i) => { if (t.b && t.b !== 'port' && t.l < S.MAX_LEVEL && S.open(s, i)) cands.push({ a: { kind: 'up', i }, cost: S.upCost(s, i) }); });
     let best: { a: Act; cost: number; sc: number } | null = null;
+    const top: { a: Act; cost: number; sc: number }[] = [];
     for (const c of cands) {
       const x = clone(s); x.res.metal = Infinity;
       if (c.a.kind === 'build') S.build(x, c.a.i, c.a.b); else S.upgrade(x, c.a.i);
@@ -65,7 +68,9 @@ export function think(s: S.State) {
       if (c.a.kind === 'build' && c.a.b === 'port') gain = S.stage(s) >= 6 ? 50 : 0;
       const sc = gain / (c.cost / mr + 20);
       if (gain > 1e-4 && (!best || sc > best.sc)) best = { ...c, sc };
+      if (gain > 1e-4 && c.cost <= s.res.metal) top.push({ ...c, sc });
     }
+    if (sloppy && top.length) { top.sort((a, b) => b.sc - a.sc); best = top[Math.floor(Math.random() * Math.min(3, top.length))]; }
     if (!best) break;
     if (best.cost > s.res.metal) break; // save up for it
     if (best.a.kind === 'build') S.build(s, best.a.i, best.a.b); else S.upgrade(s, best.a.i);
@@ -76,10 +81,20 @@ if (process.argv[1] && process.argv[1].includes('bot')) {
   const hours = +(process.argv[2] ?? 4), seed = +(process.argv[3] ?? 7), every = +(process.argv[4] ?? 5);
   let s = S.newState(seed, 0);
   const log: string[] = [], seen = new Set<string>();
-  const mark = (what: string) => { if (!seen.has(what)) { seen.add(what); log.push(`${(s.total / 60).toFixed(1).padStart(6)} min  ${what}`); } };
+  const mark = (what: string) => { if (!seen.has(what)) { seen.add(what); const w = (globalThis as { __when?: () => string }).__when; log.push(`${w ? w() : (s.total / 60).toFixed(1).padStart(6) + ' min'}  ${what}`); } };
   let next = 0;
+  // HUMAN=active minutes,hours away: plays in sessions, picks among the top few moves, and is away (offline) between sessions.
+  const human = process.env.HUMAN ? process.env.HUMAN.split(',').map(Number) : null;
+  let wall = 0, active = 0, inSession = 0;
+  const when = () => human ? `day ${Math.floor(wall / 86400) + 1} ${String(Math.floor(wall % 86400 / 3600)).padStart(2)}h, active ${Math.round(active / 60)} min` : `${(s.total / 60).toFixed(1).padStart(6)} min`;
+  if (human) (globalThis as { __when?: () => string }).__when = when;
   for (let t = 0; t < hours * 3600; t += 1) {
-    if (t >= next) { think(s); next = t + every; }
+    if (human && inSession >= human[0] * 60) {
+      const away = human[1] * 3600; const res = S.offline(s, away); wall += away; inSession = 0; next = 0;
+      for (const e of res.ev) if (e.t === 'stage') mark(`stage ${e.k} ${STAGES[e.k].name} (while away)`);
+    }
+    wall++; active++; inSession++;
+    if (t >= next) { think(s, !!human); next = t + every; }
     const ev = S.tick(s, 1);
     for (const e of ev) {
       if (e.t === 'stage') mark(`stage ${e.k} ${STAGES[e.k].name}  (pop ${Math.floor(s.pop)})`);
@@ -88,7 +103,7 @@ if (process.argv[1] && process.argv[1].includes('bot')) {
     for (const b of S.ALL_B) if (S.count(s, b)) mark(`first ${B[b].name}`);
     if (S.size(s) > 5) mark(`map ${S.size(s)}x${S.size(s)}`);
     if (!S.canLaunch(s) && S.stage(s) >= 8) {
-      const w = s.world; const n = S.launch(s)!; mark(`LAUNCH from world ${w} (legacy +${n.legacy})`); s = n;
+      const w = s.world; seen.forEach(x => { if (x.startsWith('stage')) seen.delete(x); }); const n = S.launch(s)!; mark(`LAUNCH from world ${w} (legacy +${n.legacy})`); s = n;
       // spend legacy
       for (let k = 0; k < 20; k++) { const ids = ['l_all', 'l_tf', 'l_sci', 'l_cheap', 'l_start', 'l_off']; if (!ids.some(id => !S.buyLegacy(s, id))) break; }
       next = 0;

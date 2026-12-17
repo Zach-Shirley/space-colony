@@ -126,7 +126,7 @@ export const LEGACY: LegacyItem[] = [
   { id: 'l_start', name: 'Cargo Hold', desc: 'Start each world with 10× more metal.', cost: 2, grow: 3, max: 5 },
   { id: 'l_tf', name: 'Seed Banks', desc: 'Terraforming +40%.', cost: 4, grow: 2.2, max: 15 },
   { id: 'l_sci', name: 'Archives', desc: 'Science +40%.', cost: 4, grow: 2.2, max: 15 },
-  { id: 'l_off', name: 'Night Shift', desc: 'Offline progress: +4 hours cap and +10% speed.', cost: 3, grow: 2, max: 5 },
+  { id: 'l_off', name: 'Night Shift', desc: 'Offline progress: +4 hours cap and +5% speed.', cost: 3, grow: 2, max: 5 },
   { id: 'l_cheap', name: 'Prefab Kits', desc: 'Buildings cost 15% less.', cost: 5, grow: 2.5, max: 5 },
 ];
 

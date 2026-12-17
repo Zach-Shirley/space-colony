@@ -35,7 +35,27 @@ function tone(f: number, d = 0.09, type: OscillatorType = 'sine', vol = 0.05, wh
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
   o.connect(g).connect(a.destination); o.start(t); o.stop(t + d + 0.02);
 }
+// Filtered noise: wind for storms, a thump for meteor impacts.
+function noise(d: number, f0: number, f1: number, vol: number, when = 0, type: BiquadFilterType = 'bandpass') {
+  const a = audio(); if (!a) return;
+  const n = Math.floor(a.sampleRate * d), buf = a.createBuffer(1, n, a.sampleRate), ch = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) ch[i] = Math.random() * 2 - 1;
+  const src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain(), t = a.currentTime + when;
+  src.buffer = buf; f.type = type; f.Q.value = 0.8;
+  f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + d);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + d * 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  src.connect(f).connect(g).connect(a.destination); src.start(t); src.stop(t + d + 0.05);
+}
+function sweep(f0: number, f1: number, d: number, vol: number, when = 0) {
+  const a = audio(); if (!a) return;
+  const o = a.createOscillator(), g = a.createGain(), t = a.currentTime + when;
+  o.type = 'sine'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + d);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + d + 0.02);
+}
 const sfx = {
+  storm: () => { noise(3.2, 300, 900, 0.07); noise(2.6, 700, 250, 0.05, 1.2); },
+  meteor: () => { sweep(1800, 220, 0.75, 0.035); noise(0.9, 900, 60, 0.12, 0.75, 'lowpass'); tone(70, 0.6, 'sine', 0.08, 0.75); },
   build: () => { tone(330, 0.08, 'triangle'); tone(495, 0.12, 'triangle', 0.05, 0.06); },
   up: () => { tone(440, 0.07, 'triangle'); tone(660, 0.1, 'triangle', 0.05, 0.05); tone(880, 0.12, 'triangle', 0.04, 0.1); },
   tech: () => { tone(523, 0.1, 'sine'); tone(784, 0.16, 'sine', 0.05, 0.08); },
@@ -77,8 +97,8 @@ const GUIDE: { text: string; done: () => boolean }[] = [
 function handle(ev: S.Ev[]) {
   for (const e of ev) {
     if (e.t === 'ach') { const a = ACHS.find(x => x.id === e.id)!; toast(`🏅 ${a.name} · +2%`, 'ach'); sfx.ach(); }
-    else if (e.t === 'storm') { toast('🌪 Dust storm! Solar drops to a third for 45 s'); sfx.err(); }
-    else if (e.t === 'meteor') { view.meteors.push({ i: e.i, t0: view.clock }); toast(`☄ Meteor strike! +${fmt(e.metal)} metal and fresh ore`); tone(120, 0.5, 'sawtooth', 0.04, 0.7); }
+    else if (e.t === 'storm') { toast('🌪 Dust storm! Solar drops to a third for 45 s'); sfx.storm(); }
+    else if (e.t === 'meteor') { view.meteors.push({ i: e.i, t0: view.clock }); toast(`☄ Meteor strike! +${fmt(e.metal)} metal and fresh ore`); sfx.meteor(); }
     else if (e.t === 'stage') showStage(e.k);
     else if (e.t === 'leave' && clock - leaveToast > 6) { leaveToast = clock; toast('⚠ Colonists are leaving: they need air and food!'); sfx.err(); }
   }

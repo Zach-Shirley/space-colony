@@ -1,6 +1,6 @@
 # Space Colony
 
-**Status: v1.6 (December 2026).** An idle colony sim for desktop and phones.
+**Status: v1.7 (December 2026).** An idle colony sim for desktop and phones.
 
 Land on a dead world with one lander and three colonists. Build mines, solar arrays, oxygen plants, farms, habitats and labs on a small grid, and keep everyone breathing and fed. Research opens new buildings and more land. Air processors terraform the planet: over a long arc it gets air, clouds, rain, lakes, moss, meadows and forests, and the map and the globe turn from rust to green and blue. Once it's alive, build a spaceport and launch a colony ship to the next world.
 

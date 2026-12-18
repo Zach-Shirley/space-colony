@@ -80,7 +80,29 @@ function toast(text: string, cls = '') {
   const el = document.createElement('div'); el.className = 'toast ' + cls; el.textContent = text;
   const box = $('toasts'); box.appendChild(el);
   while (box.children.length > (innerWidth < 600 ? 2 : 3)) box.firstChild!.remove();
-  setTimeout(() => el.remove(), 3100);
+  setTimeout(() => el.remove(), 3100); placeToasts();
+}
+
+// On phones the map's top row sits right under the toasts: there they stack at the bottom,
+// just above the guide, build bar or tile card. If the card sits at the top, they go under it.
+function placeToasts() {
+  const box = $('toasts');
+  if (innerWidth >= 600) { box.style.top = box.style.bottom = ''; box.style.flexDirection = ''; return; }
+  const card = $('card'), vr = $('view').getBoundingClientRect();
+  if (!card.hidden && card.style.top) { box.style.top = card.offsetTop + card.offsetHeight + 6 + 'px'; box.style.bottom = 'auto'; box.style.flexDirection = ''; return; }
+  let low = vr.height - 8;
+  for (const id of ['guide', 'mode', 'card']) { const e = $(id); if (!e.hidden && e.offsetHeight) low = Math.min(low, e.offsetTop - 6); }
+  box.style.top = 'auto'; box.style.bottom = vr.height - low + 'px'; box.style.flexDirection = 'column-reverse';
+  // Still over the picked tile? Try the top of the map instead, below the stage bar and any storm banner.
+  if (sel < 0 || !box.children.length) return;
+  const ts = view.ts, x = view.cx + (sel % S.N - 4.5) * ts, y = view.cy + (Math.floor(sel / S.N) - 4.5) * ts;
+  const hits = () => [...box.children].some(e => { const r = e.getBoundingClientRect(); return r.right > vr.left + x && r.left < vr.left + x + ts && r.bottom > vr.top + y && r.top < vr.top + y + ts; });
+  if (!hits()) return;
+  let top = 34;
+  for (const id of ['stagebar', 'storm']) { const e = $(id); if (!e.hidden && e.offsetHeight) top = Math.max(top, e.offsetTop + e.offsetHeight + 4); }
+  box.style.top = top + 'px'; box.style.bottom = 'auto'; box.style.flexDirection = '';
+  // With the card open a phone shows barely a row of map: then the toasts sit over the stage bar for their 3 s.
+  if (hits()) box.style.top = '4px';
 }
 
 const GUIDE: { text: string; done: () => boolean }[] = [
@@ -105,13 +127,19 @@ function handle(ev: S.Ev[]) {
   }
 }
 
+// Several stages can pass at once (a long absence, a big boost): one banner covers them all.
+let bnFrom = 0;
 function showStage(k: number) {
   if (k <= s.seen) return;
+  const from = $('banner').hidden ? s.seen + 1 : bnFrom; bnFrom = from;
   s.seen = k; sfx.stage();
-  $('bn-kick').textContent = `${S.planet(s).name} · stage ${k} of ${STAGES.length - 1}`;
+  const ks = Array.from({ length: k - from + 1 }, (_, j) => from + j);
+  $('bn-kick').textContent = `${S.planet(s).name} · stage ${k} of ${STAGES.length - 1}${ks.length > 1 ? ` · ${ks.length} stages at once` : ''}`;
   $('bn-title').textContent = STAGES[k].name;
-  const mega = MEGAS.find(m => m.stage === k);
-  $('bn-body').textContent = STAGES[k].perk + (mega ? ` New megaproject: ${mega.name} (World tab).` : '') + (k === STAGES.length - 1 ? ' The planet is alive. Launch for the next world, or stay and close the Orbital Ring for more legacy.' : '');
+  const megas = MEGAS.filter(m => ks.includes(m.stage));
+  $('bn-body').textContent = (ks.length > 1 ? `Passed ${ks.map(j => STAGES[j].name).join(', ')}. ` : '') + ks.map(j => STAGES[j].perk).join(' ') +
+    (megas.length ? ` New megaproject${megas.length > 1 ? 's' : ''}: ${megas.map(m => m.name).join(', ')} (World tab).` : '') +
+    (k === STAGES.length - 1 ? ' The planet is alive. Launch for the next world, or stay and close the Orbital Ring for more legacy.' : '');
   $('banner').hidden = false;
 }
 
@@ -274,7 +302,7 @@ function ui(force = false) {
   const r = S.rates(s);
   chips(r);
   renderPane(r, force);
-  renderCard(r);
+  renderCard(r); placeToasts();
   updateGuide();
   const k = S.stage(s), u = progress(s);
   const st = $('storm'), left = s.storm - s.time; st.hidden = !(left > 0); if (left > 0) st.textContent = `🌪 Dust storm · solar at a third · ${Math.ceil(left)}s`;
@@ -485,6 +513,6 @@ requestAnimationFrame(frame);
 
 // Test hook.
 (window as unknown as Record<string, unknown>).__sc = {
-  get s() { return s; }, set s(v: S.State) { s = v; }, S, view, save, ui: () => ui(true),
+  get s() { return s; }, set s(v: S.State) { s = v; }, S, view, save, toast, ui: () => ui(true),
   get state() { return { started, paused, tab, mode, sel }; },
 };

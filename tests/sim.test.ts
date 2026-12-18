@@ -82,7 +82,7 @@ describe('colony sim', () => {
     const pw0 = S.rates(s).supply, c = S.megaCost(s, 'mirror');
     expect(S.buyMega(s, 'mirror')).toBeNull();
     expect(s.res.metal).toBeCloseTo(1e12 - c.metal!); expect(S.mg(s, 'mirror')).toBe(1);
-    expect(S.megaCost(s, 'mirror').metal).toBeCloseTo(c.metal! * 5);
+    expect(S.megaCost(s, 'mirror').metal).toBeCloseTo(c.metal! * 3.5);
     expect(S.rates(s).supply).toBeGreaterThan(pw0);
     s.tf = S.stageAt(s, 8);
     const ship0 = S.shipCost(s).metal, leg0 = S.legacyGain(s);

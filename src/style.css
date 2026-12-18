@@ -119,3 +119,5 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 .pips i.on { background: var(--acc); }
 .item .mc { font-size: 12px; margin-top: 2px; display: flex; flex-wrap: wrap; gap: 2px 8px; font-variant-numeric: tabular-nums; }
 .item .mc .no { color: var(--bad); }
+@media (min-width: 900px) { .storm { font-size: 15px; padding: 5px 14px; top: 40px; } .toast { font-size: 14px; } .chip small { font-size: 12px; } }
+@media (max-width: 520px) { .chip { padding: 3px 4px; gap: 3px; } }

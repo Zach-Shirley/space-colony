@@ -24,7 +24,7 @@ const ROLE: Partial<Record<BId, string>> = {
   farm: '#7fbf9a', oxy: '#7fbf9a', dome: '#7fbf9a',
   lab: '#8fb0e0', inst: '#8fb0e0',
   hab: '#c9c2cc', arco: '#c9c2cc',
-  terra: '#b79ad9', port: '#e0a080',
+  terra: '#b79ad9', port: '#e0a080', park: '#9fd48a',
 };
 
 interface Walker { x: number; y: number; tx: number; ty: number; sp: number; c: number }
@@ -330,6 +330,13 @@ export class View {
         circ(mx, my + 3 * z, 11 * z, '#4a3528'); circ(mx, my + 3 * z, 7 * z, '#2a1d16');
         c.strokeStyle = '#d8b06a'; c.lineWidth = 2 * z; c.beginPath(); c.moveTo(mx - 9 * z, my + 6 * z); c.lineTo(mx, my - 12 * z); c.lineTo(mx + 9 * z, my + 6 * z); c.stroke();
         const a = on ? t * 3 : 0; c.beginPath(); c.arc(mx, my - 10 * z, 4 * z, a, a + 5); c.stroke(); break;
+      }
+      case 'park': {
+        // A fountain with a few trees.
+        for (const [ax, ay] of [[-10, -9], [10, -8], [-9, 10], [11, 9]]) { circ(mx + ax * z, my + ay * z + 1.5 * z, 4.5 * z, 'rgba(0,0,0,0.2)'); circ(mx + ax * z, my + ay * z, 4.5 * z, '#4f8f45'); circ(mx + ax * z - 1.2 * z, my + ay * z - 1.2 * z, 2 * z, '#6fb35f'); }
+        circ(mx, my, 8 * z, '#cfc6b8'); circ(mx, my, 6 * z, '#5aa8e0');
+        if (on) for (let j = 0; j < 6; j++) { const a = j * 1.05 + t * 0.5, ph = (t * 1.4 + j / 6) % 1; circ(mx + Math.cos(a) * ph * 5 * z, my + Math.sin(a) * ph * 5 * z - Math.sin(ph * Math.PI) * 4 * z, 1.1 * z, `rgba(220,245,255,${1 - ph})`); }
+        circ(mx, my - 1 * z, 1.6 * z, '#e8f6ff'); break;
       }
       case 'oxy': {
         circ(mx - 5 * z, my + 2 * z, 9 * z, '#e8f2f8'); circ(mx - 5 * z, my + 2 * z, 6 * z, '#bfe3f2');

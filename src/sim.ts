@@ -29,7 +29,14 @@ export interface State {
   storm: number; // dust storm until this time (s.time)
   nextEvent: number; // s.time of the next weather roll
   mega: Record<string, number>; // megaproject segments built on this world
+  mood: number; // 0..100, eases toward what the colony's conditions deserve
+  prio: Prio; // which jobs get crew first when there aren't enough colonists
 }
+export type Prio = '' | 'metal' | 'life' | 'sci' | 'tf';
+// Job groups for crew priority.
+export const JOB: Partial<Record<BId, Exclude<Prio, ''>>> = { mine: 'metal', drill: 'metal', smelter: 'metal', farm: 'life', oxy: 'life', dome: 'life', park: 'life', lab: 'sci', inst: 'sci', terra: 'tf' };
+export const comfortNeed = (pop: number) => 3 * Math.sqrt(Math.max(1, pop));
+export const moodMult = (mood: number) => 0.85 + 0.3 * Math.min(100, Math.max(0, mood)) / 100;
 
 export interface Rates {
   d: Record<Res | 'tf', number>; // net per second
@@ -42,6 +49,10 @@ export interface Rates {
   staff: number; // 0..1 how well crewed
   housing: number;
   tileOut: Float64Array; // main output per tile (for labels)
+  staffBy: Record<string, number>; // staffing per job group ('' = everything else)
+  mood: number; // where mood is heading
+  moodParts: [string, number][];
+  comfort: number;
   by: Partial<Record<BId, { n: number; out: Partial<Record<Out, number>>; power: number; crew: number; housing: number }>>;
   storm: boolean;
 }
@@ -89,7 +100,7 @@ export function newState(seed = Math.floor(Math.random() * 2 ** 31), world = 0, 
     res: { metal: 80, food: 15, oxy: 15, sci: 0 }, pop: 3, tf: 0, techs: {},
     ach: carry ? carry.ach.slice() : [], legacy: carry ? carry.legacy : 0, lbuy: carry ? { ...carry.lbuy } : {},
     time: 0, total: carry ? carry.total : 0, mined: 0, launches: carry ? carry.launches : 0,
-    best: carry ? { ...carry.best } : { pop: 3, stage: 0 }, goal: carry ? 99 : 0, seen: 0, last: Date.now(), storm: 0, nextEvent: 0, mega: {},
+    best: carry ? { ...carry.best } : { pop: 3, stage: 0 }, goal: carry ? 99 : 0, seen: 0, last: Date.now(), storm: 0, nextEvent: 0, mega: {}, mood: 60, prio: '',
   };
   s.res.metal *= 10 ** (s.lbuy.l_start ?? 0);
   return s;
@@ -112,6 +123,8 @@ export function load(raw: unknown): State | null {
   s.best = { pop: num(o.best?.pop, s.pop), stage: num(o.best?.stage, 0) };
   s.goal = num(o.goal, 99); s.seen = num(o.seen, stage(s)); s.last = num(o.last, Date.now());
   s.storm = num(o.storm, 0); s.nextEvent = num(o.nextEvent, 0);
+  s.mood = Math.min(100, Math.max(0, num(o.mood, 60)));
+  s.prio = (['', 'metal', 'life', 'sci', 'tf'] as const).includes(o.prio as Prio) ? o.prio as Prio : '';
   s.mega = o.mega && typeof o.mega === 'object' ? Object.fromEntries(Object.entries(o.mega).filter(([k, v]) => MG[k] && typeof v === 'number').map(([k, v]) => [k, Math.min(MG[k].segs, Math.max(0, Math.floor(v as number)))])) : {};
   return s;
 }
@@ -182,7 +195,8 @@ export function rates(s: State): Rates {
   const tileOut = new Float64Array(N * N);
   const by: Rates['by'] = {}, storm = s.time < s.storm;
   const rec = (b: BId) => (by[b] ??= { n: 0, out: {}, power: 0, crew: 0, housing: 0 });
-  let supply = 0, demand = 0, crew = 0, housing = 0;
+  let supply = 0, demand = 0, crew = 0, housing = 0, comfort = 0;
+  const crewG: Record<string, number> = { '': 0, metal: 0, life: 0, sci: 0, tf: 0 };
   const crewMult = 0.8 ** tech('b_crew');
   const housMult = 1.25 ** tech('b_hab') * (k >= 6 ? 1.25 : 1);
   const powMult = 1.35 ** tech('b_power');
@@ -196,11 +210,27 @@ export function rates(s: State): Rates {
       supply += m; rec(t.b).power += m;
     } else { demand -= d.power * L; rec(t.b).power += d.power * L; }
     crew += d.crew * L * crewMult; rec(t.b).crew += d.crew * L * crewMult; rec(t.b).n++;
+    crewG[JOB[t.b] ?? ''] += d.crew * L * crewMult;
+    comfort += (d.comfort ?? 0) * L ** 0.8;
     // Big buildings house a bit less per level, so late colonies don't balloon.
     const hs = (d.housing ?? 0) * L ** 0.8 * housMult; housing += hs; rec(t.b).housing += hs;
   }
   const power = demand > 0 ? Math.min(1, supply / demand) : 1;
   const staff = crew > 0 ? Math.min(1, s.pop / crew) : 1;
+  // With a priority, that job group is crewed first and the rest share who's left.
+  const staffBy: Record<string, number> = {};
+  if (s.prio && crewG[s.prio] > 0) {
+    const pc = crewG[s.prio], left = Math.max(0, s.pop - pc), rest = crew - pc;
+    for (const gk in crewG) staffBy[gk] = gk === s.prio ? Math.min(1, s.pop / pc) : rest > 0 ? Math.min(1, left / rest) : 1;
+  } else for (const gk in crewG) staffBy[gk] = staff;
+  // Mood: what the colony's conditions deserve. Output follows s.mood, which eases toward it.
+  const moodParts: [string, number][] = [['Settlers\' hope', 50]];
+  const pop = Math.max(1, s.pop);
+  moodParts.push(['Crowding', -Math.round(9 * Math.log10(pop))]);
+  if (comfort > 0) moodParts.push(['Parks and gardens', Math.round(30 * Math.min(1, comfort / comfortNeed(pop)))]);
+  if (k >= 5) moodParts.push(['Green outside', k >= 8 ? 15 : k >= 6 ? 10 : 5]);
+  if (power < 0.999 && demand > 0) moodParts.push(['Power cuts', -Math.round(5 + 25 * (1 - power))]);
+  if (storm) moodParts.push(['Dust storm', -5]);
   const g = globalMult(s);
   const outMult: Record<Out, number> = {
     metal: 1.4 ** tech('b_metal'),
@@ -213,7 +243,7 @@ export function rates(s: State): Rates {
     const t = s.tiles[i]; if (!t.b || !open(s, i)) continue;
     const d = B[t.b]; if (!d.out) continue;
     const L = t.l;
-    let m = L ** 1.25 * g * (d.crew ? staff : 1) * (d.power < 0 ? power : 1);
+    let m = L ** 1.25 * g * (d.crew ? staffBy[JOB[t.b] ?? ''] : 1) * (d.power < 0 ? power : 1) * (t.b === 'terra' ? 1 : moodMult(s.mood)); // mood moves the economy, not the sky
     if (d.feat && t.f === d.feat) m *= 2;
     if (t.b === 'mine' || t.b === 'drill') for (const j of near(i)) if (s.tiles[j].b === 'smelter' && open(s, j)) m *= 1.5;
     if (k >= lakeStage(s) && (t.b === 'farm' || t.b === 'dome' || t.b === 'oxy') && near(i).some(j => s.tiles[j].f === 'crater')) m *= 1.3;
@@ -228,9 +258,15 @@ export function rates(s: State): Rates {
   let oxyUse = 0.04 * p.oxyUse * (k >= 1 ? 0.85 : 1) * (k >= 5 ? 0.75 : 1);
   if (k >= 8) oxyUse = 0;
   const use = { food: s.pop * 0.04 * p.foodUse, oxy: s.pop * oxyUse };
+  const short = (have: number, net: number) => have <= 0.5 && net < 0;
+  if (short(s.res.food, make.food - use.food)) moodParts.push(['Hungry', -25]);
+  else if (make.food >= use.food) moodParts.push(['Full plates', 5]);
+  if (short(s.res.oxy, make.oxy - use.oxy)) moodParts.push(['Gasping', -30]);
+  else if (make.oxy >= use.oxy) moodParts.push(['Fresh air', 5]);
+  const mood = Math.min(100, Math.max(0, moodParts.reduce((a, x) => a + x[1], 0)));
   return {
     d: { metal: make.metal, food: make.food - use.food, oxy: make.oxy - use.oxy, sci: make.sci, tf: make.tf },
-    make, use, supply, demand, power, crew, staff, housing, tileOut, by, storm,
+    make, use, supply, demand, power, crew, staff, housing, tileOut, by, storm, staffBy, mood, moodParts, comfort,
   };
 }
 
@@ -254,10 +290,11 @@ export function tick(s: State, dt: number, ev: Ev[] = []): Ev[] {
     const before = Math.floor(s.pop);
     s.pop = Math.max(2, s.pop - dt * (0.3 + s.pop * 0.02));
     if (Math.floor(s.pop) < before) ev.push({ t: 'leave' });
-  } else if (s.pop < r.housing && s.res.food > 0.5 && s.res.oxy > 0.5) {
+  } else if (s.pop < r.housing && s.res.food > 0.5 && s.res.oxy > 0.5 && s.mood >= 25) {
     const grow = (0.25 + s.pop * 0.02) * (stage(s) >= 5 ? 1.5 : 1);
     s.pop = Math.min(r.housing, s.pop + dt * grow);
   } else if (s.pop > r.housing + 0.01) s.pop = Math.max(r.housing, s.pop - dt * 0.5);
+  s.mood += (r.mood - s.mood) * Math.min(1, dt / 40);
   s.time += dt; s.total += dt;
   weather(s, r, ev);
   const k = stage(s);
@@ -281,7 +318,7 @@ function checkAch(s: State, ev: Ev[]) {
   has(techN >= 5, 'tech5'); has(techN >= 25, 'tech25');
   has(maxL >= 5, 'lvl5'); has(maxL >= 15, 'lvl15');
   has(k >= 1, 'air'); has(k >= 3, 'rain'); has(k >= 4, 'lakes'); has(k >= 7, 'forest'); has(k >= 8, 'living');
-  has(s.mined >= 1e6, 'metal1m');
+  has(s.mined >= 1e6, 'metal1m'); has(s.mood >= 70 && s.pop >= 100, 'happy');
 }
 
 // Player actions. Each returns null on success or a reason it can't happen.

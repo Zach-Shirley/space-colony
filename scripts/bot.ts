@@ -8,9 +8,11 @@ type Act = { kind: 'build'; i: number; b: BId } | { kind: 'up'; i: number };
 function value(s: S.State) {
   const pop = s.pop;
   const r0 = S.rates(s);
-  s.pop = Math.max(pop, r0.housing); // judge a layout by how it runs once it fills up
+  const mood = s.mood;
+  s.pop = Math.max(pop, r0.housing); // judge a layout by how it runs once it fills up, at the mood it earns
+  s.mood = S.rates(s).mood;
   const r = S.rates(s);
-  s.pop = pop;
+  s.pop = pop; s.mood = mood;
   let v = Math.log(r.make.metal + 0.05) + 1.2 * Math.log(r.make.sci + 0.01);
   if (s.techs.terra) v += 1.3 * Math.log(r.make.tf + 0.01);
   v += 0.6 * Math.log(r.housing + 1);

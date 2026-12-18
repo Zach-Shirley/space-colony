@@ -73,7 +73,7 @@ function setMute(m: boolean) {
 // ---------- ui state ----------
 const view = new View($<HTMLCanvasElement>('cv'));
 let started = false, paused = false, tab = 'build', mode: BId | null = null, sel = -1, sure = '';
-let last = performance.now(), clock = 0, uiTimer = 0, leaveToast = 0;
+let last = performance.now(), clock = 0, uiTimer = 0, leaveToast = 0, glumToast = -60;
 let pendingAway: ReturnType<typeof S.offline> | null = null;
 
 function toast(text: string, cls = '') {
@@ -116,6 +116,7 @@ function showStage(k: number) {
 }
 
 // ---------- top bar ----------
+const moodFace = (m: number) => (m >= 75 ? '😄' : m >= 55 ? '🙂' : m >= 40 ? '😐' : m >= 25 ? '🙁' : '😫');
 function chips(r: S.Rates) {
   const pw = r.supply - r.demand;
   const list = [
@@ -124,7 +125,7 @@ function chips(r: S.Rates) {
     ['🫧', fmt(s.res.oxy), rate(r.d.oxy), r.d.oxy < 0, s.res.oxy < 5 && r.d.oxy < 0, 'Oxygen'],
     ['🔬', fmt(s.res.sci), rate(r.d.sci), false, false, 'Science'],
     ['⚡', `${fmt(r.demand)}`, `/${fmt(r.supply)}`, pw < 0, pw < 0, 'Power used / made'],
-    ['👥', `${Math.floor(s.pop)}`, `/${fmt(r.housing)}${r.staff < 0.999 ? ` 👷${Math.round(r.staff * 100)}%` : ''}`, r.staff < 0.999, false, 'Colonists / homes'],
+    [moodFace(s.mood), `${Math.floor(s.pop)}`, `/${fmt(r.housing)}${r.staff < 0.999 ? ` 👷${Math.round(r.staff * 100)}%` : ''}`, r.staff < 0.999, false, 'Colonists / homes · face shows mood · tap for details'],
   ] as const;
   $('chips').innerHTML = list.map(([i, v, sub, neg, warn, title]) => `<div class="chip${neg ? ' neg' : ''}${warn ? ' warn' : ''}" title="${title}">${i}<b>${v}</b><small>${sub}</small></div>`).join('');
 }
@@ -135,7 +136,7 @@ function buildPane(r: S.Rates) {
     const d = B[id], why = S.canBuild(s, id), cost = S.buildCost(s, id), afford = s.res.metal >= cost;
     if (why && d.tech && !s.techs[d.tech] && TECHS.find(t => t.id === d.tech)!.needs && !s.techs[TECHS.find(t => t.id === d.tech)!.needs!]) return '';
     const out = d.out ? Object.entries(d.out).map(([k, v]) => `${v}${({ metal: ' metal', food: ' food', oxy: ' air', sci: ' science', tf: ' terraform' } as Record<string, string>)[k]}/s`).join(', ') : '';
-    const extra = [d.power > 0 ? `+${d.power} ⚡` : d.power < 0 ? `${d.power} ⚡` : '', d.crew ? `${d.crew} crew` : '', d.housing ? `${d.housing} homes` : '', out].filter(Boolean).join(' · ');
+    const extra = [d.power > 0 ? `+${d.power} ⚡` : d.power < 0 ? `${d.power} ⚡` : '', d.crew ? `${d.crew} crew` : '', d.housing ? `${d.housing} homes` : '', d.comfort ? `cheers ${d.comfort}` : '', out].filter(Boolean).join(' · ');
     return `<button class="item${mode === id ? ' sel' : ''}${why ? ' lock' : ''}" data-b="${id}" type="button"><span class="ic">${d.icon}</span><span><div class="nm">${d.name}</div><div class="ds">${why ? why + ' · ' : ''}${d.desc}<br>${extra}</div></span><span class="pr${afford ? '' : ' no'}">${why === 'Only one' ? 'built' : fmt(cost) + ' ⛏️'}</span></button>`;
   }).join('');
   void r;
@@ -235,7 +236,7 @@ function renderCard(r: S.Rates) {
     sig += '|' + (canUp ? 1 : 0) + '|' + Math.round(r.tileOut[sel] * 10);
     const outs = d.out ? Object.keys(d.out).map(k => `${({ metal: '⛏️', food: '🌾', oxy: '🫧', sci: '🔬', tf: '🌍' } as Record<string, string>)[k]} ${fmt(r.tileOut[sel] * (d.out as Record<string, number>)[k] / Math.max(...Object.values(d.out!)))}/s`).join(' · ') : '';
     const pw = d.power > 0 ? `+${fmt(d.power * t.l)} ⚡ base` : d.power < 0 ? `uses ${fmt(-d.power * t.l)} ⚡` : '';
-    const extra = [outs, pw, d.crew ? `${fmt(d.crew * t.l * 0.8 ** (s.techs.b_crew ?? 0))} crew` : '', d.housing ? `${fmt(d.housing * t.l)} homes base` : ''].filter(Boolean).join(' · ');
+    const extra = [outs, pw, d.crew ? `${fmt(d.crew * t.l * 0.8 ** (s.techs.b_crew ?? 0))} crew` : '', d.housing ? `${fmt(d.housing * t.l)} homes base` : '', d.comfort ? `cheers ${fmt(d.comfort * t.l ** 0.8)}` : ''].filter(Boolean).join(' · ');
     html = `<h3>${d.icon} ${d.name} <small>level ${t.l}</small></h3><div class="stat">${d.desc}</div><div class="stat">${extra}</div>${featTxt ? `<div class="stat">${featTxt}</div>` : ''}
       <div class="row">${t.b === 'port' ? '' : `<button class="btn go flex" data-up="1" type="button" ${canUp ? '' : 'disabled'}>${t.l >= S.MAX_LEVEL ? 'Max level' : `Upgrade · ${fmt(up)} ⛏️`}</button>`}
       ${t.b === 'hq' ? '' : `<button class="btn" data-del="1" type="button">${sure === 'del' ? 'Sure? No refund' : 'Demolish'}</button>`}</div>`;
@@ -271,6 +272,7 @@ function ui(force = false) {
   const k = S.stage(s), u = progress(s);
   const st = $('storm'), left = s.storm - s.time; st.hidden = !(left > 0); if (left > 0) st.textContent = `🌪 Dust storm · solar at a third · ${Math.ceil(left)}s`;
   if (started && k > s.seen) showStage(k);
+  if (started && s.mood < 38 && clock - glumToast > 90) { glumToast = clock; toast(S.count(s, 'park') ? `${moodFace(s.mood)} Colonists are glum. More or bigger Commons ⛲ help; tap 👥 to see why.` : `${moodFace(s.mood)} Colonists are glum. Build a Commons ⛲ to cheer them up.`); }
   $('sb-name').textContent = `${S.planet(s).name} · ${STAGES[k].name}${k < STAGES.length - 1 ? ` → ${STAGES[k + 1].name}` : ' 🌍'}`;
   ($('sb-fill') as HTMLElement).style.width = `${k >= STAGES.length - 1 ? 100 : ((u * (STAGES.length - 1)) % 1) * 100}%`;
   $('dot-research').hidden = !TECHS.some(t => !S.canTech(s, t.id) && s.res.sci >= S.techCost(s, t.id));
@@ -403,11 +405,21 @@ function breakdown() {
   h += `<h4>👥 Colonists · ${Math.floor(s.pop)} of ${fmt(r.housing)} homes · crew ${Math.round(r.staff * 100)}%</h4>` +
     by.filter(([, x]) => x.housing).map(([b, x]) => ln(`${B[b].icon} ${B[b].name} ×${x.n}`, `${fmt(x.housing)} homes`)).join('') +
     by.filter(([, x]) => x.crew).sort((a, b) => b[1].crew - a[1].crew).map(([b, x]) => ln(`${B[b].icon} ${B[b].name} ×${x.n}`, `${fmt(x.crew)} crew`)).join('');
+  h += `<h4>${moodFace(s.mood)} Mood ${Math.round(s.mood)} → ${Math.round(r.mood)} · buildings work at ×${S.moodMult(s.mood).toFixed(2)}</h4>` +
+    r.moodParts.map(([a, v]) => ln(a, (v > 0 ? '+' : '') + v, v < 0)).join('') +
+    `<p class="ds">Cheer from Commons and Biodomes: ${fmt(r.comfort)} of ${fmt(S.comfortNeed(s.pop))} needed for the full +30. Below 25 no new colonists come.</p>`;
+  const PR: [S.Prio, string][] = [['', 'Even'], ['metal', '⛏️ Mining'], ['life', '🌾 Food and air'], ['sci', '🔬 Science'], ['tf', '🌍 Terraforming']];
+  h += `<h4>👷 Crew priority${r.staff < 0.999 ? ` · only ${Math.round(r.staff * 100)}% of jobs filled` : ' · every job is filled'}</h4><p class="ds">When there aren't enough colonists, this job group is crewed first.</p><div class="prio">` +
+    PR.map(([k, n]) => `<button type="button" class="btn${s.prio === k ? ' go' : ''}" data-prio="${k}">${n}</button>`).join('') + '</div>';
   h += `<p class="ds">Everything ×${S.globalMult(s).toFixed(2)} from achievements, legacy and stage bonuses.</p>`;
   $('brk-body').innerHTML = h; $('brk').hidden = false;
 }
 $('chips').addEventListener('click', () => { if (started) { sfx.tap(); breakdown(); } });
 $('brk-ok').onclick = () => { $('brk').hidden = true; };
+$('brk-body').addEventListener('click', e => {
+  const el = (e.target as HTMLElement).closest('button') as HTMLElement | null; if (!el || el.dataset.prio === undefined) return;
+  s.prio = el.dataset.prio as S.Prio; sfx.tap(); save(); const top = $('brk-body').scrollTop; breakdown(); $('brk-body').scrollTop = top; ui(true);
+});
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { if (started) save(); return; }

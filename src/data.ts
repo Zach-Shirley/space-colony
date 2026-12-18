@@ -5,7 +5,7 @@ export type Out = Res | 'tf';
 export type Feat = 'none' | 'ore' | 'ice' | 'crater' | 'vent';
 export type BId =
   | 'hq' | 'hab' | 'solar' | 'mine' | 'farm' | 'oxy' | 'lab'
-  | 'terra' | 'wind' | 'drill' | 'smelter' | 'dome' | 'reactor' | 'inst' | 'arco' | 'port';
+  | 'terra' | 'wind' | 'drill' | 'smelter' | 'dome' | 'reactor' | 'inst' | 'arco' | 'port' | 'park';
 
 export interface BDef {
   id: BId;
@@ -21,6 +21,7 @@ export interface BDef {
   stage?: number; // terraforming stage needed first
   unique?: boolean;
   feat?: Feat; // tile feature that doubles it
+  comfort?: number; // colonists it keeps cheerful (per level)
 }
 
 export const BUILDINGS: BDef[] = [
@@ -30,12 +31,13 @@ export const BUILDINGS: BDef[] = [
   { id: 'oxy', name: 'Oxygen Plant', icon: '🫧', desc: 'Splits ice into air. Double on an ice tile ❄.', cost: 35, power: -2, crew: 1, out: { oxy: 0.5 }, feat: 'ice' },
   { id: 'farm', name: 'Hydro Farm', icon: '🌱', desc: 'Grows food under glass.', cost: 35, power: -2, crew: 2, out: { food: 0.5 } },
   { id: 'hab', name: 'Habitat', icon: '🏠', desc: 'Room for 5 more colonists.', cost: 25, power: -1, crew: 0, housing: 5 },
+  { id: 'park', name: 'Commons', icon: '⛲', desc: 'A park and canteen. Keeps colonists cheerful as the colony grows.', cost: 50, power: -1, crew: 1, comfort: 12 },
   { id: 'lab', name: 'Research Lab', icon: '🔬', desc: 'Makes science for research.', cost: 80, power: -3, crew: 3, out: { sci: 0.4 } },
   { id: 'terra', name: 'Air Processor', icon: '🏭', desc: 'Pumps gas into the sky. Terraforms the planet.', cost: 400, power: -8, crew: 4, out: { tf: 1 }, tech: 'terra' },
   { id: 'smelter', name: 'Smelter', icon: '🔥', desc: 'Every mine and drill next to it makes 50% more.', cost: 900, power: -5, crew: 2, tech: 'smelter' },
   { id: 'drill', name: 'Deep Drill', icon: '🪛', desc: 'Heavy metal output. Double on ore ◆.', cost: 1500, power: -8, crew: 4, out: { metal: 9 }, tech: 'drill', feat: 'ore' },
   { id: 'wind', name: 'Wind Turbine', icon: '🌀', desc: 'Big power, once the air is thick enough to blow.', cost: 600, power: 18, crew: 0, tech: 'wind', stage: 2 },
-  { id: 'dome', name: 'Biodome', icon: '🌳', desc: 'A garden that makes food and air.', cost: 4000, power: -10, crew: 6, out: { food: 4, oxy: 4 }, tech: 'dome', stage: 3 },
+  { id: 'dome', name: 'Biodome', icon: '🌳', desc: 'A garden that makes food and air.', cost: 4000, power: -10, crew: 6, out: { food: 4, oxy: 4 }, tech: 'dome', stage: 3, comfort: 20 },
   { id: 'reactor', name: 'Fusion Plant', icon: '⚛️', desc: 'Huge power. Double on a vent ♨.', cost: 8000, power: 90, crew: 3, tech: 'reactor', feat: 'vent' },
   { id: 'inst', name: 'Institute', icon: '🏛️', desc: 'Serious science.', cost: 12000, power: -14, crew: 8, out: { sci: 6 }, tech: 'inst' },
   { id: 'arco', name: 'Arcology', icon: '🏙️', desc: 'A tower for 40 colonists.', cost: 30000, power: -12, crew: 0, housing: 40, tech: 'arco' },
@@ -83,13 +85,13 @@ export interface Stage { name: string; at: number; perk: string }
 export const STAGES: Stage[] = [
   { name: 'Barren', at: 0, perk: 'Dust and rock. Colonists breathe from tanks.' },
   { name: 'Thin Air', at: 200, perk: 'Colonists use 15% less oxygen.' },
-  { name: 'Clouds', at: 2500, perk: 'Wind Turbines can be built. Solar −15% under cloud.' },
-  { name: 'First Rain', at: 15000, perk: 'Farms +50%. Biodomes can be built.' },
-  { name: 'Lakes', at: 80000, perk: 'Craters fill into lakes: farms, domes and oxygen plants next to a lake make 30% more.' },
-  { name: 'Moss', at: 350000, perk: 'Colonists need another 25% less oxygen and arrive 50% faster.' },
-  { name: 'Meadows', at: 1500000, perk: 'Food +50%, housing +25%. The Spaceport can be built.' },
-  { name: 'Forests', at: 3500000, perk: 'Oxygen +100%. Everything +25%.' },
-  { name: 'Living World', at: 12000000, perk: 'Colonists breathe free air. Everything +50%.' },
+  { name: 'Clouds', at: 3400, perk: 'Wind Turbines can be built. Solar −15% under cloud.' },
+  { name: 'First Rain', at: 20000, perk: 'Farms +50%. Biodomes can be built.' },
+  { name: 'Lakes', at: 110000, perk: 'Craters fill into lakes: farms, domes and oxygen plants next to a lake make 30% more.' },
+  { name: 'Moss', at: 470000, perk: 'Colonists need another 25% less oxygen and arrive 50% faster.' },
+  { name: 'Meadows', at: 2000000, perk: 'Food +50%, housing +25%. The Spaceport can be built.' },
+  { name: 'Forests', at: 4700000, perk: 'Oxygen +100%. Everything +25%.' },
+  { name: 'Living World', at: 16000000, perk: 'Colonists breathe free air. Everything +50%.' },
 ];
 
 export interface Planet {
@@ -156,6 +158,7 @@ export const ACHS: Ach[] = [
   { id: 'blackout', name: 'Lights Out', desc: 'Run short of power. Everyone does once.' },
   { id: 'mega', name: 'Grand Design', desc: 'Finish a megaproject.' },
   { id: 'ring', name: 'Ringworld', desc: 'Close an Orbital Ring around a planet.' },
+  { id: 'happy', name: 'Good Spirits', desc: 'Get colony mood to 70 with 100 or more colonists.' },
 ];
 
 // Megaprojects: world-scale builds paid in stockpiles, one segment at a time. They stay with the world they were built on.

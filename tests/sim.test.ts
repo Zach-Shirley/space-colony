@@ -97,6 +97,26 @@ describe('colony sim', () => {
     const n = S.launch(s)!; expect(n.mega).toEqual({});
     const old = JSON.parse(JSON.stringify(s)); delete old.mega; expect(S.load(old)!.mega).toEqual({});
   });
+  it('mood follows conditions, scales output, and parks cheer people up', () => {
+    const s = S.newState(42); s.pop = 400; s.res.food = s.res.oxy = 1e6;
+    const r0 = S.rates(s); expect(r0.mood).toBeLessThan(50);
+    s.res.metal = 1e9; const free = s.tiles.map((t, i) => i).filter(i => !s.tiles[i].b && s.tiles[i].f === 'none' && S.open(s, i));
+    S.build(s, free[0], 'park'); s.tiles[free[0]].l = 10; S.build(s, free[1], 'solar'); s.tiles[free[1]].l = 5;
+    const r1 = S.rates(s); expect(r1.mood).toBeGreaterThan(r0.mood + 20);
+    s.mood = 0; const lo = S.rates(s).make.metal; s.mood = 100; const hi = S.rates(s).make.metal;
+    expect(hi / lo).toBeCloseTo(1.15 / 0.85);
+    s.mood = 10; for (let i = 0; i < 400; i++) S.tick(s, 1); expect(s.mood).toBeGreaterThan(50);
+    const back = S.load(JSON.parse(JSON.stringify({ ...s, mood: undefined, prio: undefined })))!; expect(back.mood).toBe(60); expect(back.prio).toBe('');
+  });
+  it('crew priority staffs the chosen job group first', () => {
+    const s = S.newState(42); s.res.metal = 1e9;
+    const free = s.tiles.map((t, i) => i).filter(i => !s.tiles[i].b && s.tiles[i].f === 'none' && S.open(s, i));
+    S.build(s, free[0], 'mine'); S.build(s, free[1], 'lab'); S.build(s, free[2], 'solar'); S.build(s, free[3], 'solar');
+    s.pop = 2; // mine needs 2, lab needs 3
+    const even = S.rates(s); expect(even.staffBy.metal).toBeCloseTo(0.4);
+    s.prio = 'metal'; const pm = S.rates(s); expect(pm.staffBy.metal).toBe(1); expect(pm.staffBy.sci).toBe(0);
+    expect(pm.tileOut[free[0]]).toBeGreaterThan(even.tileOut[free[0]]);
+  });
   it('formats big numbers', () => {
     expect(fmt(0)).toBe('0'); expect(fmt(0.5)).toBe('0.5'); expect(fmt(999)).toBe('999');
     expect(fmt(1234)).toBe('1.23K'); expect(fmt(12.5e6)).toBe('12.5M'); expect(fmt(1e40)).toMatch(/e40/);

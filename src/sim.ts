@@ -265,9 +265,9 @@ export function rates(s: State): Rates {
   const use = { food: s.pop * 0.04 * p.foodUse, oxy: s.pop * oxyUse };
   const short = (have: number, net: number) => have <= 0.5 && net < 0;
   if (short(s.res.food, make.food - use.food)) moodParts.push(['Hungry', -25]);
-  else if (make.food >= use.food) moodParts.push(['Full plates', 5]);
+  else if (make.food >= use.food && s.res.food > 0.5) moodParts.push(['Full plates', 5]);
   if (short(s.res.oxy, make.oxy - use.oxy)) moodParts.push(['Gasping', -30]);
-  else if (make.oxy >= use.oxy) moodParts.push(['Fresh air', 5]);
+  else if (make.oxy >= use.oxy && s.res.oxy > 0.5) moodParts.push(['Fresh air', 5]);
   const mood = Math.min(100, Math.max(0, moodParts.reduce((a, x) => a + x[1], 0)));
   return {
     d: { metal: make.metal, food: make.food - use.food, oxy: make.oxy - use.oxy, sci: make.sci, tf: make.tf },

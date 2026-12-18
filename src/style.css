@@ -110,6 +110,7 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 .brk .ln { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; border-bottom: 1px solid #ffffff0d; }
 .brk .ln b { font-variant-numeric: tabular-nums; }
 .brk .ln.neg b { color: var(--bad); }
+.brk .ln small.fix { color: var(--dim); font-size: 11px; font-weight: 400; }
 @media (max-width: 520px) { .toast { font-size: 11px; } }
 .storm { position: absolute; left: 50%; top: 34px; transform: translateX(-50%); padding: 3px 10px; border-radius: 12px; background: #a0502acc; font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: none; animation: pulse 1s infinite alternate; }
 .toasts { top: 58px; }

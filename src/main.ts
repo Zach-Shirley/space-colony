@@ -73,7 +73,7 @@ function setMute(m: boolean) {
 // ---------- ui state ----------
 const view = new View($<HTMLCanvasElement>('cv'));
 let started = false, paused = false, tab = 'build', mode: BId | null = null, sel = -1, sure = '';
-let last = performance.now(), clock = 0, uiTimer = 0, leaveToast = 0, glumToast = -60;
+let last = performance.now(), clock = 0, uiTimer = 0, leaveToast = 0, glumToast = -1e9;
 let pendingAway: ReturnType<typeof S.offline> | null = null;
 
 function toast(text: string, cls = '') {
@@ -117,13 +117,16 @@ function showStage(k: number) {
 
 // ---------- top bar ----------
 const moodFace = (m: number) => (m >= 75 ? '😄' : m >= 55 ? '🙂' : m >= 40 ? '😐' : m >= 25 ? '🙁' : '😫');
+// Phone chips are narrow: big numbers get fewer digits and rates drop the "/s".
+const tight = (n: number) => { const f = fmt(n); return innerWidth < 500 ? f.replace(/^(−?\d\d+)\.\d+(?=[A-Za-z])/, '$1').replace(/^(−?\d)\.(\d)\d(?=[A-Za-z])/, '$1.$2') : f; };
+const trate = (n: number) => innerWidth < 500 ? (Math.abs(n) < 0.005 ? '±0' : (n > 0 ? '+' : '') + tight(n)) : rate(n);
 function chips(r: S.Rates) {
   const pw = r.supply - r.demand;
   const list = [
-    ['⛏️', fmt(s.res.metal), rate(r.d.metal), r.d.metal < 0, false, 'Metal'],
-    ['🌾', fmt(s.res.food), rate(r.d.food), r.d.food < 0, s.res.food < 5 && r.d.food < 0, 'Food'],
-    ['🫧', fmt(s.res.oxy), rate(r.d.oxy), r.d.oxy < 0, s.res.oxy < 5 && r.d.oxy < 0, 'Oxygen'],
-    ['🔬', fmt(s.res.sci), rate(r.d.sci), false, false, 'Science'],
+    ['⛏️', tight(s.res.metal), trate(r.d.metal), r.d.metal < 0, false, 'Metal'],
+    ['🌾', tight(s.res.food), trate(r.d.food), r.d.food < 0, s.res.food < 5 && r.d.food < 0, 'Food'],
+    ['🫧', tight(s.res.oxy), trate(r.d.oxy), r.d.oxy < 0, s.res.oxy < 5 && r.d.oxy < 0, 'Oxygen'],
+    ['🔬', tight(s.res.sci), trate(r.d.sci), false, false, 'Science'],
     ['⚡', `${fmt(r.demand)}`, `/${fmt(r.supply)}`, pw < 0, pw < 0, 'Power used / made'],
     [moodFace(s.mood), `${Math.floor(s.pop)}`, `/${fmt(r.housing)}${r.staff < 0.999 ? ` 👷${Math.round(r.staff * 100)}%` : ''}`, r.staff < 0.999, false, 'Colonists / homes · face shows mood · tap for details'],
   ] as const;
@@ -276,19 +279,36 @@ function ui(force = false) {
   const k = S.stage(s), u = progress(s);
   const st = $('storm'), left = s.storm - s.time; st.hidden = !(left > 0); if (left > 0) st.textContent = `🌪 Dust storm · solar at a third · ${Math.ceil(left)}s`;
   if (started && k > s.seen) showStage(k);
-  if (started && s.mood < 38 && clock - glumToast > 90) { glumToast = clock; toast(S.count(s, 'park') ? `${moodFace(s.mood)} Colonists are glum. More or bigger Commons ⛲ help; tap 👥 to see why.` : `${moodFace(s.mood)} Colonists are glum. Build a Commons ⛲ to cheer them up.`); }
+  if (started && s.mood < 38 && clock - glumToast > 90) {
+    glumToast = clock;
+    // Advice follows the worst thing dragging mood down.
+    const worst = S.rates(s).moodParts.filter(p => p[1] < 0).sort((a, b) => a[1] - b[1])[0];
+    const fix = worst && MOOD_FIX[worst[0]] && worst[0] !== 'Crowding' ? MOOD_FIX[worst[0]] : S.count(s, 'park') ? 'more or bigger Commons ⛲ help' : 'build a Commons ⛲ to cheer them up';
+    toast(`${moodFace(s.mood)} Colonists are glum${worst ? ` (${worst[0].toLowerCase()})` : ''}: ${fix}. Tap 👥 to see why.`);
+  }
   $('sb-name').textContent = `${S.planet(s).name} · ${STAGES[k].name}${k < STAGES.length - 1 ? ` → ${STAGES[k + 1].name}` : ' 🌍'}`;
   ($('sb-fill') as HTMLElement).style.width = `${k >= STAGES.length - 1 ? 100 : ((u * (STAGES.length - 1)) % 1) * 100}%`;
   $('dot-research').hidden = !TECHS.some(t => !S.canTech(s, t.id) && s.res.sci >= S.techCost(s, t.id));
-  $('dot-world').hidden = !(S.canLaunch(s) === null || MEGAS.some(m => !S.canMega(s, m.id)) || LEGACY.some(l => (s.lbuy[l.id] ?? 0) < l.max && s.legacy >= S.legacyCost(s, l.id)));
+  $('dot-world').hidden = tab === 'world' || !(S.canLaunch(s) === null || MEGAS.some(m => !S.canMega(s, m.id)) || LEGACY.some(l => (s.lbuy[l.id] ?? 0) < l.max && s.legacy >= S.legacyCost(s, l.id)));
 }
+
+// What to do about each thing that drags mood down.
+const MOOD_FIX: Record<string, string> = {
+  'Crowding': 'grows with the colony; Commons ⛲ and Biodomes offset it',
+  'Power cuts': 'build or upgrade Solar Arrays ☀️',
+  'Dust storm': 'it passes; spare Solar helps',
+  'Hungry': 'build or upgrade Hydro Farms 🌱',
+  'Gasping': 'build or upgrade Oxygen Plants 🫧',
+};
 
 // ---------- actions ----------
 function tryBuild(i: number, b: BId) {
   const ev: S.Ev[] = [];
   const err = S.build(s, i, b, ev);
   if (err) { toast(err); sfx.err(); return false; }
-  sfx.build(); handle(ev); save(); return true;
+  sfx.build(); handle(ev); save();
+  if (B[b].comfort) { const r = S.rates(s); if (r.mood > s.mood + 1) toast(`${B[b].icon} Colonists cheer: mood heading to ${Math.round(r.mood)}`); }
+  return true;
 }
 
 $('pane').addEventListener('click', e => {
@@ -409,8 +429,9 @@ function breakdown() {
   h += `<h4>👥 Colonists · ${Math.floor(s.pop)} of ${fmt(r.housing)} homes · crew ${Math.round(r.staff * 100)}%</h4>` +
     by.filter(([, x]) => x.housing).map(([b, x]) => ln(`${B[b].icon} ${B[b].name} ×${x.n}`, `${fmt(x.housing)} homes`)).join('') +
     by.filter(([, x]) => x.crew).sort((a, b) => b[1].crew - a[1].crew).map(([b, x]) => ln(`${B[b].icon} ${B[b].name} ×${x.n}`, `${fmt(x.crew)} crew`)).join('');
-  h += `<h4>${moodFace(s.mood)} Mood ${Math.round(s.mood)} → ${Math.round(r.mood)} · buildings work at ×${S.moodMult(s.mood).toFixed(2)}</h4>` +
-    r.moodParts.map(([a, v]) => ln(a, (v > 0 ? '+' : '') + v, v < 0)).join('') +
+  const tm = Math.round(r.mood), cm = Math.round(s.mood);
+  h += `<h4>${moodFace(s.mood)} Mood ${cm}${tm !== cm ? `, ${tm > cm ? 'rising' : 'falling'} to ${tm}` : ''} · buildings work at ×${S.moodMult(s.mood).toFixed(2)}</h4>` +
+    r.moodParts.map(([a, v]) => ln(v < 0 && MOOD_FIX[a] ? `${a} <small class="fix">· ${MOOD_FIX[a]}</small>` : a, (v > 0 ? '+' : '') + v, v < 0)).join('') +
     `<p class="ds">Cheer from Commons and Biodomes: ${fmt(r.comfort)} of ${fmt(S.comfortNeed(s.pop))} needed for the full +30. Below 25 no new colonists come.</p>`;
   const PR: [S.Prio, string][] = [['', 'Even'], ['metal', '⛏️ Mining'], ['life', '🌾 Food and air'], ['sci', '🔬 Science'], ['tf', '🌍 Terraforming']];
   h += `<h4>👷 Crew priority${r.staff < 0.999 ? ` · only ${Math.round(r.staff * 100)}% of jobs filled` : ' · every job is filled'}</h4><p class="ds">When there aren't enough colonists, this job group is crewed first.</p><div class="prio">` +
@@ -422,7 +443,7 @@ $('chips').addEventListener('click', () => { if (started) { sfx.tap(); breakdown
 $('brk-ok').onclick = () => { $('brk').hidden = true; };
 $('brk-body').addEventListener('click', e => {
   const el = (e.target as HTMLElement).closest('button') as HTMLElement | null; if (!el || el.dataset.prio === undefined) return;
-  s.prio = el.dataset.prio as S.Prio; sfx.tap(); save(); const top = $('brk-body').scrollTop; breakdown(); $('brk-body').scrollTop = top; ui(true);
+  const k = el.dataset.prio as S.Prio; s.prio = s.prio === k ? '' : k; sfx.tap(); save(); const top = $('brk-body').scrollTop; breakdown(); $('brk-body').scrollTop = top; ui(true);
 });
 
 document.addEventListener('visibilitychange', () => {

@@ -222,14 +222,21 @@ export class View {
     if (el) {
       // The cable rises from the Lander; it reaches the top of the sky when finished.
       const top = hy - (hy + 10) * el / 5, z = ts / 40;
-      c.strokeStyle = 'rgba(0,0,0,0.25)'; c.lineWidth = 3 * z; c.beginPath(); c.moveTo(hx + 4, hy + 4); c.lineTo(hx + 4 + (hy - top) * 0.05, top + 4); c.stroke();
-      c.strokeStyle = '#d8dce6'; c.lineWidth = 2.2 * z; c.beginPath(); c.moveTo(hx, hy); c.lineTo(hx, top); c.stroke();
-      c.strokeStyle = 'rgba(255,255,255,0.6)'; c.lineWidth = 0.8 * z; c.beginPath(); c.moveTo(hx - 0.6 * z, hy); c.lineTo(hx - 0.6 * z, top); c.stroke();
+      // See-through where it crosses the colony, so the buildings under it stay readable.
+      c.save(); c.globalAlpha = 0.45; c.beginPath(); c.rect(0, oy, this.w, this.h); c.clip(); this.cable(hx, hy, top, z); c.restore();
+      c.save(); c.beginPath(); c.rect(0, 0, this.w, oy); c.clip(); this.cable(hx, hy, top, z); c.restore();
       if (el < 5) { c.fillStyle = '#ffb35c'; c.fillRect(hx - 4 * z, top - 2 * z, 8 * z, 3 * z); if (Math.sin(t * 6) > 0) { c.fillStyle = '#fff'; c.fillRect(hx - 1, top - 4 * z, 2, 2); } }
       const q = (Math.sin(t * 0.35) + 1) / 2, cyy = hy - (hy - top) * q;
       c.fillStyle = '#f2f0f4'; c.fillRect(hx - 3.5 * z, cyy - 5 * z, 7 * z, 10 * z);
       c.fillStyle = '#6fd3c7'; c.fillRect(hx - 2 * z, cyy - 3 * z, 4 * z, 2 * z);
     }
+  }
+
+  private cable(hx: number, hy: number, top: number, z: number) {
+    const c = this.ctx;
+    c.strokeStyle = 'rgba(0,0,0,0.25)'; c.lineWidth = 3 * z; c.beginPath(); c.moveTo(hx + 4, hy + 4); c.lineTo(hx + 4 + (hy - top) * 0.05, top + 4); c.stroke();
+    c.strokeStyle = '#d8dce6'; c.lineWidth = 2.2 * z; c.beginPath(); c.moveTo(hx, hy); c.lineTo(hx, top); c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,0.6)'; c.lineWidth = 0.8 * z; c.beginPath(); c.moveTo(hx - 0.6 * z, hy); c.lineTo(hx - 0.6 * z, top); c.stroke();
   }
 
   // Ring and mirrors around a drawn globe (corner globe and the World tab's).

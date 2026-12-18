@@ -483,11 +483,11 @@ function weather(s: State, r: Rates, ev: Ev[]) {
   s.nextEvent = s.time + 150 + Math.random() * 180;
   if (s.time < 90) return;
   if (roll >= p.storms + p.meteors) {
-    // A trader: sells 3 minutes' worth of food or air if a stock is running low, else science, for 75 s of metal.
+    // A trader: sells 3 minutes' worth of food or air if a stock is running low, else science, for 50 s of metal.
     const use = (k: 'food' | 'oxy') => Math.max(r.use[k], 0.01);
     const want = s.res.oxy < use('oxy') * 120 ? 'oxy' : s.res.food < use('food') * 120 ? 'food' : 'sci';
     const make = want === 'sci' ? r.make.sci : Math.max(r.make[want], r.use[want]);
-    s.trade = { want, get: Math.max(40, make * 180), pay: Math.max(100, r.make.metal * 75), until: s.time + 60 };
+    s.trade = { want, get: Math.max(40, make * 180), pay: Math.max(100, r.make.metal * 50), until: s.time + 60 };
     ev.push({ t: 'trade' });
   } else if (roll < p.storms) {
     if (stage(s) >= lakeStage(s)) return; // wet ground: no more dust

@@ -17,7 +17,7 @@ Land on a dead world with one lander and three colonists. Build mines, solar arr
 - **Power** ⚡: most buildings draw power. If you use more than you make, everything that draws power slows down.
 - **Tiles matter:** mines and drills make double on ore ◆, oxygen plants on ice ❄, fusion plants on a vent ♨. Craters can't be built on, but at the Lakes stage they fill with water and boost the farms, biodomes and oxygen plants next to them. A smelter boosts every mine and drill next to it.
 - **Weather:** dust storms cut solar power to a third for 45 seconds (wind turbines spin faster) until the planet has lakes; meteors strike empty ground, bringing metal and leaving a fresh ore deposit.
-- **Traders:** from the Clouds stage on, a trade ship sometimes parks in orbit for a minute. It sells three minutes' worth of food or air when a stock is running low, otherwise science, for 75 seconds of metal. Tap its offer to trade, or let it go.
+- **Traders:** from the Clouds stage on, a trade ship sometimes parks in orbit for a minute. It sells three minutes' worth of food or air when a stock is running low, otherwise science, for 50 seconds of metal. Tap its offer to trade, or let it go.
 - **Sound:** soft tones for building and research, a rising chime for each stage, a wind gust for dust storms and a whistle and thump for meteors, and a three-note chime when a trader arrives. 🔊 mutes it all.
 - **Production breakdown:** tap the resource bar at the top to see what each building type makes, draws and needs, and where your colonists' air and food go.
 - **Research** 🔬 is a shop: one-off unlocks (new buildings, more land) and tiered boosts that get pricier each tier.

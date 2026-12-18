@@ -1,6 +1,6 @@
 # Space Colony
 
-**Status: v1.3 (December 2026).** An idle colony sim for desktop and phones.
+**Status: v1.4 (December 2026).** An idle colony sim for desktop and phones.
 
 Land on a dead world with one lander and three colonists. Build mines, solar arrays, oxygen plants, farms, habitats and labs on a small grid, and keep everyone breathing and fed. Research opens new buildings and more land. Air processors terraform the planet: over a long arc it gets air, clouds, rain, lakes, moss, meadows and forests, and the map and the globe turn from rust to green and blue. Once it's alive, build a spaceport and launch a colony ship to the next world.
 
@@ -21,7 +21,8 @@ Land on a dead world with one lander and three colonists. Build mines, solar arr
 - **Terraforming** 🌍 has 8 stages. Each stage changes the rules a little (less oxygen needed, better farms, wind power, then free air).
 - **Colony ship:** from the Meadows stage you can build a spaceport and launch with a cargo of metal, food and science. You start the next world fresh, with a new map and a different planet (7 kinds: frozen, desert, toxic, cratered, overgrown, iron, and the rusty first one), each with its own sun, crops, weather and lake timing, and earn **legacy** 🌠 to spend on permanent upgrades. Later worlds need more terraforming.
 - If the map is full when it's time for the spaceport, demolish something to make room.
-- **Achievements:** 22 of them, each worth +2% to everything.
+- **Megaprojects** (World tab): four world-scale builds paid from your stockpiles, a section at a time. **Sun Mirrors** (from Clouds) brighten solar and speed terraforming; **Comet Tugs** (from Lakes) speed terraforming and add oxygen; the **Space Elevator** (from Meadows) makes the colony ship's cargo cheaper and, finished, adds half again to the legacy you earn; the **Orbital Ring** (on a living world) boosts everything and adds legacy per segment, if you'd rather stay a while than launch at once. They stay with the world they were built on, and you can see them: glints in the sky, comets overhead, a cable climbing from the Lander, a band across the sky and around the globe.
+- **Achievements:** 24 of them, each worth +2% to everything.
 - **Offline:** the colony keeps working while you're away, at a quarter of its speed, for up to 8 hours (legacy can raise both). You see what it made when you come back.
 - ⏸ pauses (or press P). 🔊 mutes, and the setting is remembered. Saves automatically on this device.
 
@@ -36,6 +37,6 @@ npm run build
 
 ## How it works
 
-Vite and TypeScript, drawn on a 2D canvas, no runtime dependencies. `src/sim.ts` is the whole simulation with no DOM, so it runs in tests and in `scripts/bot.ts`, a simulated player that plays the long arc and logs when each stage, building and launch arrives. `src/data.ts` holds the buildings, research, stages, planets and achievements. Saves are stored in `localStorage` under `space-colony.v1`.
+Vite and TypeScript, drawn on a 2D canvas, no runtime dependencies. `src/sim.ts` is the whole simulation with no DOM, so it runs in tests and in `scripts/bot.ts`, a simulated player that plays the long arc and logs when each stage, building and launch arrives. `src/data.ts` holds the buildings, research, stages, planets, megaprojects and achievements. Saves are stored in `localStorage` under `space-colony.v1`.
 
 All rights reserved; source is public to read.

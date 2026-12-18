@@ -1,5 +1,5 @@
 // The colony simulation. Pure: no DOM, runs in node for tests and the simulated player.
-import { ACHS, B, BId, BUILDINGS, Feat, LEGACY, Out, PLANETS, Res, STAGES, T, TECHS } from './data';
+import { ACHS, B, BId, BUILDINGS, Feat, LEGACY, MEGAS, MG, Out, PLANETS, Res, STAGES, T, TECHS } from './data';
 
 export const N = 9; // the map is N×N; the open area grows 5 → 7 → 9
 export const SAVE_VERSION = 1;
@@ -28,6 +28,7 @@ export interface State {
   last: number; // wall-clock ms of the last save
   storm: number; // dust storm until this time (s.time)
   nextEvent: number; // s.time of the next weather roll
+  mega: Record<string, number>; // megaproject segments built on this world
 }
 
 export interface Rates {
@@ -88,7 +89,7 @@ export function newState(seed = Math.floor(Math.random() * 2 ** 31), world = 0, 
     res: { metal: 80, food: 15, oxy: 15, sci: 0 }, pop: 3, tf: 0, techs: {},
     ach: carry ? carry.ach.slice() : [], legacy: carry ? carry.legacy : 0, lbuy: carry ? { ...carry.lbuy } : {},
     time: 0, total: carry ? carry.total : 0, mined: 0, launches: carry ? carry.launches : 0,
-    best: carry ? { ...carry.best } : { pop: 3, stage: 0 }, goal: carry ? 99 : 0, seen: 0, last: Date.now(), storm: 0, nextEvent: 0,
+    best: carry ? { ...carry.best } : { pop: 3, stage: 0 }, goal: carry ? 99 : 0, seen: 0, last: Date.now(), storm: 0, nextEvent: 0, mega: {},
   };
   s.res.metal *= 10 ** (s.lbuy.l_start ?? 0);
   return s;
@@ -111,6 +112,7 @@ export function load(raw: unknown): State | null {
   s.best = { pop: num(o.best?.pop, s.pop), stage: num(o.best?.stage, 0) };
   s.goal = num(o.goal, 99); s.seen = num(o.seen, stage(s)); s.last = num(o.last, Date.now());
   s.storm = num(o.storm, 0); s.nextEvent = num(o.nextEvent, 0);
+  s.mega = o.mega && typeof o.mega === 'object' ? Object.fromEntries(Object.entries(o.mega).filter(([k, v]) => MG[k] && typeof v === 'number').map(([k, v]) => [k, Math.min(MG[k].segs, Math.max(0, Math.floor(v as number)))])) : {};
   return s;
 }
 
@@ -171,7 +173,7 @@ export { near };
 // Multipliers that act on everything.
 export function globalMult(s: State) {
   const k = stage(s);
-  return (1 + 0.02 * s.ach.length) * 1.25 ** (s.lbuy.l_all ?? 0) * (k >= 7 ? 1.25 : 1) * (k >= 8 ? 1.5 : 1);
+  return (1 + 0.02 * s.ach.length) * 1.25 ** (s.lbuy.l_all ?? 0) * (k >= 7 ? 1.25 : 1) * (k >= 8 ? 1.5 : 1) * (1 + 0.1 * mg(s, 'ring'));
 }
 
 export function rates(s: State): Rates {
@@ -189,7 +191,7 @@ export function rates(s: State): Rates {
     const d = B[t.b], L = t.l;
     if (d.power > 0) {
       let m = d.power * L * powMult * (d.feat && t.f === d.feat ? 2 : 1);
-      if (t.b === 'solar') m *= p.solar * (k >= 2 ? 0.85 : 1) * (storm ? 0.35 : 1);
+      if (t.b === 'solar') m *= p.solar * (k >= 2 ? 0.85 : 1) * (storm ? 0.35 : 1) * (1 + 0.3 * mg(s, 'mirror'));
       if (t.b === 'wind' && storm) m *= 1.5;
       supply += m; rec(t.b).power += m;
     } else { demand -= d.power * L; rec(t.b).power += d.power * L; }
@@ -203,9 +205,9 @@ export function rates(s: State): Rates {
   const outMult: Record<Out, number> = {
     metal: 1.4 ** tech('b_metal'),
     food: 1.4 ** tech('b_food') * p.food * (k >= 3 ? 1.5 : 1) * (k >= 6 ? 1.5 : 1),
-    oxy: 1.4 ** tech('b_oxy') * (k >= 4 ? 1.25 : 1) * (k >= 7 ? 2 : 1),
+    oxy: 1.4 ** tech('b_oxy') * (k >= 4 ? 1.25 : 1) * (k >= 7 ? 2 : 1) * (1 + 0.25 * mg(s, 'comet')),
     sci: 1.4 ** tech('b_sci') * p.sci * 1.4 ** (s.lbuy.l_sci ?? 0),
-    tf: 1.5 ** tech('b_tf') * p.tf * 1.4 ** (s.lbuy.l_tf ?? 0),
+    tf: 1.5 ** tech('b_tf') * p.tf * 1.4 ** (s.lbuy.l_tf ?? 0) * (1 + 0.1 * mg(s, 'comet')),
   };
   for (let i = 0; i < N * N; i++) {
     const t = s.tiles[i]; if (!t.b || !open(s, i)) continue;
@@ -330,13 +332,14 @@ export function buyTech(s: State, id: string): string | null {
 
 // The colony ship: needs a Spaceport, a Meadows-or-better world and a payload.
 export function shipCost(s: State) {
-  const m = tfScale(s);
+  const m = tfScale(s) * (1 - 0.12 * mg(s, 'elevator'));
   return { metal: 2e7 * m, food: 2e5 * m, sci: 1e6 * m };
 }
 export function legacyGain(s: State) {
   const k = stage(s);
   if (k < 6) return 0;
-  return [0, 0, 0, 0, 0, 0, 4, 8, 16][k] + Math.floor(Math.log10(Math.max(1, s.pop)) * 2) + s.world;
+  const base = [0, 0, 0, 0, 0, 0, 4, 8, 16][k] + Math.floor(Math.log10(Math.max(1, s.pop)) * 2) + s.world + 2 * mg(s, 'ring');
+  return mg(s, 'elevator') >= MG.elevator.segs ? Math.floor(base * 1.5) : base;
 }
 export function canLaunch(s: State): string | null {
   if (!count(s, 'port')) return 'Build a Spaceport first';
@@ -384,6 +387,30 @@ export const ALL_B = BUILDINGS.filter(b => b.id !== 'hq').map(b => b.id);
 export const techList = () => TECHS;
 
 export const lakeStage = (s: State) => planet(s).lake;
+
+// ---------- megaprojects ----------
+export const mg = (s: State, id: string) => s.mega?.[id] ?? 0;
+export function megaCost(s: State, id: string): Partial<Record<Res, number>> {
+  const m = MG[id], n = mg(s, id), f = m.grow ** n * tfScale(s);
+  return Object.fromEntries(Object.entries(m.cost).map(([r, v]) => [r, v! * f]));
+}
+export function canMega(s: State, id: string): string | null {
+  const m = MG[id];
+  if (mg(s, id) >= m.segs) return 'Done';
+  if (stage(s) < m.stage) return `Needs ${STAGES[m.stage].name}`;
+  const c = megaCost(s, id);
+  for (const r in c) if (s.res[r as Res] < c[r as Res]!) return 'Not enough';
+  return null;
+}
+export function buyMega(s: State, id: string, ev: Ev[] = []): string | null {
+  const why = canMega(s, id); if (why) return why;
+  const c = megaCost(s, id);
+  for (const r in c) s.res[r as Res] -= c[r as Res]!;
+  s.mega[id] = mg(s, id) + 1;
+  if (s.mega[id] >= MG[id].segs) { award(s, 'mega', ev); if (id === 'ring') award(s, 'ring', ev); }
+  return null;
+}
+export const megaList = () => MEGAS;
 
 // Weather: dust storms dim solar until the ground is wet; meteors bring metal and fresh ore.
 function weather(s: State, r: Rates, ev: Ev[]) {

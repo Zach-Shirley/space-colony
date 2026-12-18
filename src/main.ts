@@ -1,5 +1,5 @@
 import './style.css';
-import { ACHS, B, BId, LEGACY, PLANETS, STAGES, TECHS } from './data';
+import { ACHS, B, BId, LEGACY, MEGAS, PLANETS, STAGES, TECHS } from './data';
 import { dur, fmt, rate } from './fmt';
 import { progress, View } from './render';
 import * as S from './sim';
@@ -110,7 +110,8 @@ function showStage(k: number) {
   s.seen = k; sfx.stage();
   $('bn-kick').textContent = `${S.planet(s).name} · stage ${k} of ${STAGES.length - 1}`;
   $('bn-title').textContent = STAGES[k].name;
-  $('bn-body').textContent = STAGES[k].perk + (k === STAGES.length - 1 ? ' The planet is alive. Build a Spaceport and launch for the next world.' : '');
+  const mega = MEGAS.find(m => m.stage === k);
+  $('bn-body').textContent = STAGES[k].perk + (mega ? ` New megaproject: ${mega.name} (World tab).` : '') + (k === STAGES.length - 1 ? ' The planet is alive. Launch for the next world, or stay and close the Orbital Ring for more legacy.' : '');
   $('banner').hidden = false;
 }
 
@@ -167,8 +168,16 @@ function worldPane() {
     const n = s.lbuy[l.id] ?? 0, cost = S.legacyCost(s, l.id), max = n >= l.max;
     return `<button class="item${max ? ' done' : ''}" data-leg="${l.id}" type="button"><span class="ic">🌠</span><span><div class="nm">${l.name} <small>${n}/${l.max}</small></div><div class="ds">${l.desc}</div></span><span class="pr${s.legacy >= cost ? '' : ' no'}">${max ? '' : cost + ' 🌠'}</span></button>`;
   }).join('');
+  const RI = { metal: '⛏️', food: '🌾', oxy: '🫧', sci: '🔬' } as Record<string, string>;
+  const megas = MEGAS.map(m => {
+    const n = S.mg(s, m.id), why = S.canMega(s, m.id), c = S.megaCost(s, m.id), done = n >= m.segs, locked = k < m.stage;
+    const pips = Array.from({ length: m.segs }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('');
+    const cost = done ? '' : Object.entries(c).map(([r, v]) => `<span class="${s.res[r as 'metal'] >= v! ? '' : 'no'}">${fmt(v!)} ${RI[r]}</span>`).join(' ');
+    return `<button class="item mega${done ? ' done' : locked ? ' lock' : ''}" data-mega="${m.id}" type="button"><span class="ic">${m.icon}</span><span><div class="nm">${m.name} <span class="pips">${pips}</span></div><div class="ds">${locked ? `From ${STAGES[m.stage].name} · ` : ''}${m.desc}</div>${done ? '<div class="ds">✅ Complete</div>' : `<div class="mc">${cost}</div>`}</span><span class="pr${why ? ' no' : ''}">${done ? '' : locked ? '🔒' : 'Build'}</span></button>`;
+  }).join('');
   const next = PLANETS[(s.world + 1) % PLANETS.length];
   return `<div class="worldtop"><canvas id="globe-big" width="110" height="110"></canvas><div><h3>${p.name}</h3><p>${p.trait}</p><p>World ${s.world + 1} · ${fmt(s.tf)} terraform points · ${dur(s.time)} here</p></div></div>
+  <div class="sec">Megaprojects · paid from your stockpiles, they stay with this world</div><div class="list">${megas}</div>
   <div class="sec">Terraforming</div><div class="stages">${stages}</div>
   <div class="sec">Colony ship</div>
   <div class="cargo"><div class="ds">Next world: <b>${next.name}</b>. ${next.trait}</div>
@@ -190,7 +199,7 @@ function renderPane(r: S.Rates, force = false) {
   const aff = (n: number, have: number) => (have >= n ? 1 : 0);
   const sig = tab + '|' + mode + '|' + sure + '|' + (tab === 'build' ? S.ALL_B.map(b => `${aff(S.buildCost(s, b), s.res.metal)}${S.canBuild(s, b) ?? ''}`).join() :
     tab === 'research' ? TECHS.map(t => `${aff(S.techCost(s, t.id), s.res.sci)}${s.techs[t.id] ?? 0}${S.canTech(s, t.id) ?? ''}`).join() :
-      tab === 'world' ? `${Math.floor(clock * 2)}` : s.ach.length);
+      tab === 'world' ? `${Math.floor(clock * 2)}|${JSON.stringify(s.mega)}` : s.ach.length);
   if (!force && sig === paneSig) {
     if (tab === 'world') drawBigGlobe();
     return;
@@ -204,7 +213,7 @@ function renderPane(r: S.Rates, force = false) {
 function drawBigGlobe() {
   const cv = document.getElementById('globe-big') as HTMLCanvasElement | null; if (!cv) return;
   const tmp = document.createElement('canvas'); view.globe(s, clock, 110, tmp);
-  const g = cv.getContext('2d')!; g.clearRect(0, 0, 110, 110); g.drawImage(tmp, 0, 0);
+  const g = cv.getContext('2d')!; g.clearRect(0, 0, 110, 110); view.globeExtras(g, s, 14, 14, 82, clock, true); g.drawImage(tmp, 14, 14, 82, 82); view.globeExtras(g, s, 14, 14, 82, clock);
 }
 
 // ---------- tile card ----------
@@ -265,7 +274,7 @@ function ui(force = false) {
   $('sb-name').textContent = `${S.planet(s).name} · ${STAGES[k].name}${k < STAGES.length - 1 ? ` → ${STAGES[k + 1].name}` : ' 🌍'}`;
   ($('sb-fill') as HTMLElement).style.width = `${k >= STAGES.length - 1 ? 100 : ((u * (STAGES.length - 1)) % 1) * 100}%`;
   $('dot-research').hidden = !TECHS.some(t => !S.canTech(s, t.id) && s.res.sci >= S.techCost(s, t.id));
-  $('dot-world').hidden = !(S.canLaunch(s) === null || LEGACY.some(l => (s.lbuy[l.id] ?? 0) < l.max && s.legacy >= S.legacyCost(s, l.id)));
+  $('dot-world').hidden = !(S.canLaunch(s) === null || MEGAS.some(m => !S.canMega(s, m.id)) || LEGACY.some(l => (s.lbuy[l.id] ?? 0) < l.max && s.legacy >= S.legacyCost(s, l.id)));
 }
 
 // ---------- actions ----------
@@ -286,6 +295,12 @@ $('pane').addEventListener('click', e => {
     const err = S.buyTech(s, el.dataset.tech);
     if (err) { if (err !== 'Done') { toast(err); sfx.err(); } return; }
     sfx.tech(); toast(`Researched ${TECHS.find(t => t.id === el.dataset.tech)!.name}`); save(); ui(true);
+  } else if (el.dataset.mega) {
+    const m = MEGAS.find(x => x.id === el.dataset.mega)!, ev: S.Ev[] = [];
+    const err = S.buyMega(s, m.id, ev);
+    if (err) { if (err !== 'Done') { toast(err === 'Not enough' ? 'Not enough in the stockpile yet' : err); sfx.err(); } return; }
+    const n = S.mg(s, m.id);
+    sfx.stage(); toast(n >= m.segs ? `${m.icon} ${m.name} complete!` : `${m.icon} ${m.name}: section ${n} of ${m.segs} built`); handle(ev); save(); ui(true);
   } else if (el.dataset.leg) {
     const err = S.buyLegacy(s, el.dataset.leg);
     if (err) { toast(err); sfx.err(); return; }

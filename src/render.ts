@@ -117,6 +117,7 @@ export class View {
     }
     this.people(s, ox, oy, ts, ui.dt);
     this.ambient(s, ox, oy, ts, t, r);
+    this.megaFx(s, ox, oy, ts, t);
     // Build mode: show where it can go, glow where it fits best.
     if (ui.mode) {
       const feat = B[ui.mode].feat, a = 0.35 + 0.25 * Math.sin(t * 5);
@@ -176,7 +177,78 @@ export class View {
     // The globe in the corner.
     const gs = Math.max(52, Math.min(110, this.w * 0.11));
     this.globe(s, t, 64);
+    this.globeExtras(c, s, 8, 8, gs, t, true);
     c.drawImage(this.globeCv, 8, 8, gs, gs);
+    this.globeExtras(c, s, 8, 8, gs, t);
+  }
+
+  // Megaprojects seen from the ground: mirrors glint, comets fly over, the elevator cable climbs, the ring arcs across the sky.
+  megaFx(s: S.State, ox: number, oy: number, ts: number, t: number) {
+    const c = this.ctx, hq = 4 * S.N + 4, hx = ox + (hq % S.N + 0.5) * ts, hy = oy + (Math.floor(hq / S.N) + 0.5) * ts;
+    const ring = S.mg(s, 'ring'), mir = S.mg(s, 'mirror'), com = S.mg(s, 'comet'), el = S.mg(s, 'elevator');
+    if (ring) {
+      // A wide band across the sky, built segment by segment from the left.
+      const cx = this.w / 2, cy = this.h * 1.25, rx = this.w * 0.9, ry = this.h * 1.12, a0 = Math.PI * 1.08, a1 = a0 + (Math.PI * 0.84) * ring / 10;
+      c.lineCap = 'round';
+      c.strokeStyle = 'rgba(220,230,255,0.10)'; c.lineWidth = 14; c.beginPath(); c.ellipse(cx, cy, rx, ry, 0, a0, a1); c.stroke();
+      c.strokeStyle = 'rgba(235,240,255,0.45)'; c.lineWidth = 2.5; c.beginPath(); c.ellipse(cx, cy, rx, ry, 0, a0, a1); c.stroke();
+      for (let j = 0; j < ring * 6; j++) {
+        const a = a0 + (a1 - a0) * (j + 0.5) / (ring * 6);
+        if (Math.sin(t * 2 + j * 1.7) > 0.6) { c.fillStyle = '#fff6d8'; c.fillRect(cx + Math.cos(a) * rx - 1, cy + Math.sin(a) * ry - 1, 2.5, 2.5); }
+      }
+      c.lineCap = 'butt';
+    }
+    if (mir) {
+      for (let j = 0; j < mir * 2; j++) {
+        const x = ((hash(j * 7 + 3) * this.w + t * (6 + j)) % (this.w + 40)) - 20, y = 40 + hash(j * 11) * this.h * 0.14;
+        const tw = 0.5 + 0.5 * Math.sin(t * 3 + j * 2.1), z = 3 + tw * 2;
+        c.fillStyle = `rgba(255,248,215,${0.5 + 0.5 * tw})`;
+        c.beginPath(); c.moveTo(x, y - z); c.lineTo(x + z * 0.6, y); c.lineTo(x, y + z); c.lineTo(x - z * 0.6, y); c.closePath(); c.fill();
+      }
+      c.fillStyle = `rgba(255,236,170,${0.03 * mir})`; c.fillRect(0, 0, this.w, this.h); // a warmer light over everything
+    }
+    if (com) {
+      // A comet every so often, more of them with more tugs.
+      const cyc = 34 - com * 4, ph = (t + 7) % cyc;
+      if (ph < 3) {
+        const q = ph / 3, j = Math.floor((t + 7) / cyc), y0 = 30 + hash(j * 5) * this.h * 0.2;
+        const x = -60 + q * (this.w + 120), y = y0 + q * this.h * 0.18;
+        const g = c.createLinearGradient(x, y, x - 110, y - 22);
+        g.addColorStop(0, 'rgba(210,240,255,0.9)'); g.addColorStop(1, 'rgba(160,210,255,0)');
+        c.strokeStyle = g; c.lineWidth = 4; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, y); c.lineTo(x - 110, y - 22); c.stroke(); c.lineCap = 'butt';
+        c.fillStyle = '#f4fbff'; c.beginPath(); c.arc(x, y, 3.5, 0, 7); c.fill();
+      }
+    }
+    if (el) {
+      // The cable rises from the Lander; it reaches the top of the sky when finished.
+      const top = hy - (hy + 10) * el / 5, z = ts / 40;
+      c.strokeStyle = 'rgba(0,0,0,0.25)'; c.lineWidth = 3 * z; c.beginPath(); c.moveTo(hx + 4, hy + 4); c.lineTo(hx + 4 + (hy - top) * 0.05, top + 4); c.stroke();
+      c.strokeStyle = '#d8dce6'; c.lineWidth = 2.2 * z; c.beginPath(); c.moveTo(hx, hy); c.lineTo(hx, top); c.stroke();
+      c.strokeStyle = 'rgba(255,255,255,0.6)'; c.lineWidth = 0.8 * z; c.beginPath(); c.moveTo(hx - 0.6 * z, hy); c.lineTo(hx - 0.6 * z, top); c.stroke();
+      if (el < 5) { c.fillStyle = '#ffb35c'; c.fillRect(hx - 4 * z, top - 2 * z, 8 * z, 3 * z); if (Math.sin(t * 6) > 0) { c.fillStyle = '#fff'; c.fillRect(hx - 1, top - 4 * z, 2, 2); } }
+      const q = (Math.sin(t * 0.35) + 1) / 2, cyy = hy - (hy - top) * q;
+      c.fillStyle = '#f2f0f4'; c.fillRect(hx - 3.5 * z, cyy - 5 * z, 7 * z, 10 * z);
+      c.fillStyle = '#6fd3c7'; c.fillRect(hx - 2 * z, cyy - 3 * z, 4 * z, 2 * z);
+    }
+  }
+
+  // Ring and mirrors around a drawn globe (corner globe and the World tab's).
+  globeExtras(c: CanvasRenderingContext2D, s: S.State, x: number, y: number, size: number, t: number, back = false) {
+    const ring = S.mg(s, 'ring'), mir = S.mg(s, 'mirror'), cx = x + size / 2, cy = y + size / 2, R = size / 2;
+    if (back) {
+      if (ring > 5) { c.strokeStyle = 'rgba(235,240,255,0.6)'; c.lineWidth = Math.max(1.5, size * 0.03); c.beginPath(); c.ellipse(cx, cy, R * 1.3, R * 0.32, -0.25, Math.PI, Math.PI * 2 * ring / 10); c.stroke(); }
+      return;
+    }
+    if (mir) for (let j = 0; j < mir; j++) {
+      const a = t * 0.4 + j * Math.PI * 2 / mir, px = cx + Math.cos(a) * R * 1.12, py = cy + Math.sin(a) * R * 0.35;
+      if (Math.sin(a) < 0 && Math.hypot(px - cx, py - cy) < R) continue; // behind the planet
+      c.fillStyle = '#fff3c4'; c.fillRect(px - 1.5, py - 1.5, 3, 3);
+    }
+    if (ring) {
+      const a1 = Math.PI * 2 * ring / 10;
+      c.strokeStyle = 'rgba(235,240,255,0.85)'; c.lineWidth = Math.max(1.5, size * 0.03);
+      c.beginPath(); c.ellipse(cx, cy, R * 1.3, R * 0.32, -0.25, 0, Math.min(a1, Math.PI)); c.stroke(); // the near half sits in front
+    }
   }
 
   feature(f: string, x: number, y: number, ts: number, k: number, t: number, h: number, anim: boolean) {

@@ -154,4 +154,16 @@ export const ACHS: Ach[] = [
   { id: 'launch', name: 'Exodus', desc: 'Launch a colony ship.' },
   { id: 'world3', name: 'Wanderers', desc: 'Settle a third world.' },
   { id: 'blackout', name: 'Lights Out', desc: 'Run short of power. Everyone does once.' },
+  { id: 'mega', name: 'Grand Design', desc: 'Finish a megaproject.' },
+  { id: 'ring', name: 'Ringworld', desc: 'Close an Orbital Ring around a planet.' },
 ];
+
+// Megaprojects: world-scale builds paid in stockpiles, one segment at a time. They stay with the world they were built on.
+export interface Mega { id: string; name: string; icon: string; desc: string; stage: number; segs: number; cost: Partial<Record<Res, number>>; grow: number }
+export const MEGAS: Mega[] = [
+  { id: 'mirror', name: 'Sun Mirrors', icon: '🪞', desc: 'Mirrors in orbit bounce extra sunlight down. Each: solar +30%.', stage: 2, segs: 5, cost: { metal: 5000, oxy: 800 }, grow: 5 },
+  { id: 'comet', name: 'Comet Tugs', icon: '☄️', desc: 'Steer icy comets into the planet. Each: terraforming +10% and oxygen +25%.', stage: 4, segs: 5, cost: { metal: 2e5, food: 1e4 }, grow: 3.5 },
+  { id: 'elevator', name: 'Space Elevator', icon: '🗼', desc: 'A cable to orbit. Each section: colony ship cargo −12%. Finished: launching earns +50% legacy.', stage: 6, segs: 5, cost: { metal: 2e6, sci: 1e5 }, grow: 2.2 },
+  { id: 'ring', name: 'Orbital Ring', icon: '💫', desc: 'The last word in building. Each segment: everything +10% and +2 legacy when you launch.', stage: 8, segs: 10, cost: { metal: 2e6, food: 5e3, oxy: 5e3, sci: 4e4 }, grow: 1.45 },
+];
+export const MG: Record<string, Mega> = Object.fromEntries(MEGAS.map(m => [m.id, m]));

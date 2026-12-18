@@ -75,6 +75,28 @@ describe('colony sim', () => {
     const raw = JSON.parse(JSON.stringify(S.newState(2))); delete raw.storm; delete raw.nextEvent;
     const l = S.load(raw)!; expect(l.storm).toBe(0); expect(() => S.tick(l, 1)).not.toThrow();
   });
+  it('megaprojects: stage-gated, paid from stocks, boost the world and reset on launch', () => {
+    const s = S.newState(42); s.res = { metal: 1e12, food: 1e12, oxy: 1e12, sci: 1e12 };
+    expect(S.canMega(s, 'mirror')).toMatch(/Clouds/);
+    s.tf = S.stageAt(s, 2); s.techs.terra = 1; s.tiles[S.idx(3, 4)] = { f: 'none', b: 'solar', l: 1 };
+    const pw0 = S.rates(s).supply, c = S.megaCost(s, 'mirror');
+    expect(S.buyMega(s, 'mirror')).toBeNull();
+    expect(s.res.metal).toBeCloseTo(1e12 - c.metal!); expect(S.mg(s, 'mirror')).toBe(1);
+    expect(S.megaCost(s, 'mirror').metal).toBeCloseTo(c.metal! * 5);
+    expect(S.rates(s).supply).toBeGreaterThan(pw0);
+    s.tf = S.stageAt(s, 8);
+    const ship0 = S.shipCost(s).metal, leg0 = S.legacyGain(s);
+    for (let i = 0; i < 5; i++) expect(S.buyMega(s, 'elevator')).toBeNull();
+    expect(S.buyMega(s, 'elevator')).toBe('Done');
+    expect(S.shipCost(s).metal).toBeCloseTo(ship0 * 0.4);
+    expect(S.legacyGain(s)).toBe(Math.floor(leg0 * 1.5));
+    expect(s.ach).toContain('mega');
+    const g0 = S.globalMult(s); S.buyMega(s, 'ring'); expect(S.globalMult(s) / g0).toBeCloseTo(1.1);
+    const back = S.load(JSON.parse(JSON.stringify(s)))!; expect(back.mega).toEqual(s.mega);
+    s.tiles[S.idx(4, 3)] = { f: 'none', b: 'port', l: 1 };
+    const n = S.launch(s)!; expect(n.mega).toEqual({});
+    const old = JSON.parse(JSON.stringify(s)); delete old.mega; expect(S.load(old)!.mega).toEqual({});
+  });
   it('formats big numbers', () => {
     expect(fmt(0)).toBe('0'); expect(fmt(0.5)).toBe('0.5'); expect(fmt(999)).toBe('999');
     expect(fmt(1234)).toBe('1.23K'); expect(fmt(12.5e6)).toBe('12.5M'); expect(fmt(1e40)).toMatch(/e40/);

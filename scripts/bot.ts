@@ -38,9 +38,23 @@ function bestTile(s: S.State, b: BId) {
 
 function clone(s: S.State): S.State { return { ...s, res: { ...s.res }, tiles: s.tiles.map(t => ({ ...t })), techs: { ...s.techs }, ach: s.ach.slice() }; }
 
-export function think(s: S.State, sloppy = false) {
-  // Once the Spaceport stands on a finished world, save everything for the ship.
-  if (S.count(s, 'port') && S.stage(s) >= 8) return;
+// Megaprojects: buy a segment when it costs at most half of each stock (env NOMEGA=1 turns this off).
+function megas(s: S.State, ring: boolean) {
+  if (process.env.NOMEGA) return;
+  for (const m of S.megaList()) {
+    if (m.id === 'ring' && !ring) continue;
+    for (let n = 0; n < 3 && !S.canMega(s, m.id); n++) {
+      const c = S.megaCost(s, m.id);
+      if (!Object.entries(c).every(([r, v]) => v! <= s.res[r as 'metal'] * (m.id === 'ring' ? 1 : 0.5))) break;
+      S.buyMega(s, m.id);
+    }
+  }
+}
+
+export function think(s: S.State, sloppy = false, ring = false) {
+  // Once the Spaceport stands on a finished world, save everything for the ship (or the ring, if we're building one).
+  if (S.count(s, 'port') && S.stage(s) >= 8) { if (ring) megas(s, true); return; }
+  megas(s, false);
   // No room for the Spaceport? Knock down the smallest building.
   if (!S.canBuild(s, 'port') && bestTile(s, 'port') < 0 && s.res.metal >= S.buildCost(s, 'port')) {
     let lo = -1; s.tiles.forEach((t, i) => { if (t.b && t.b !== 'hq' && S.open(s, i) && (lo < 0 || t.l < s.tiles[lo].l)) lo = i; });
@@ -94,16 +108,20 @@ if (process.argv[1] && process.argv[1].includes('bot')) {
       for (const e of res.ev) if (e.t === 'stage') mark(`stage ${e.k} ${STAGES[e.k].name} (while away)`);
     }
     wall++; active++; inSession++;
-    if (t >= next) { think(s, !!human); next = t + every; }
+    // RING=minutes: how long to stay on a living world building the Orbital Ring before launching.
+    const ringMin = +(process.env.RING ?? 0), at8 = (s as { at8?: number }).at8;
+    const ringing = ringMin > 0 && S.stage(s) >= 8 && S.mg(s, 'ring') < 10 && (at8 === undefined || s.time - at8 < ringMin * 60);
+    if (S.stage(s) >= 8 && at8 === undefined) (s as { at8?: number }).at8 = s.time;
+    if (t >= next) { think(s, !!human, ringing); next = t + every; }
     const ev = S.tick(s, 1);
     for (const e of ev) {
-      if (e.t === 'stage') mark(`stage ${e.k} ${STAGES[e.k].name}  (pop ${Math.floor(s.pop)})`);
+      if (e.t === 'stage') mark(`stage ${e.k} ${STAGES[e.k].name}  (pop ${Math.floor(s.pop)})` + (process.env.PROBE ? `  stock m ${s.res.metal.toExponential(1)} f ${s.res.food.toExponential(1)} o ${s.res.oxy.toExponential(1)} s ${s.res.sci.toExponential(1)} | +m ${S.rates(s).make.metal.toExponential(1)} f ${S.rates(s).d.food.toExponential(1)} o ${S.rates(s).d.oxy.toExponential(1)} s ${S.rates(s).make.sci.toExponential(1)} mega ${JSON.stringify(s.mega)}` : ''));
       if (e.t === 'ach') mark(`achievement ${e.id}`);
     }
     for (const b of S.ALL_B) if (S.count(s, b)) mark(`first ${B[b].name}`);
     if (S.size(s) > 5) mark(`map ${S.size(s)}x${S.size(s)}`);
-    if (!S.canLaunch(s) && S.stage(s) >= 8) {
-      const w = s.world; seen.forEach(x => { if (x.startsWith('stage')) seen.delete(x); }); const n = S.launch(s)!; mark(`LAUNCH from world ${w} (legacy +${n.legacy})`); s = n;
+    if (!S.canLaunch(s) && S.stage(s) >= 8 && !ringing) {
+      const w = s.world; seen.forEach(x => { if (x.startsWith('stage')) seen.delete(x); }); const had = s.legacy, megs = JSON.stringify(s.mega), n = S.launch(s)!; mark(`LAUNCH from world ${w} (legacy +${n.legacy - had}, mega ${megs})`); s = n;
       // spend legacy
       for (let k = 0; k < 20; k++) { const ids = ['l_all', 'l_tf', 'l_sci', 'l_cheap', 'l_start', 'l_off']; if (!ids.some(id => !S.buyLegacy(s, id))) break; }
       next = 0;

@@ -117,6 +117,19 @@ describe('colony sim', () => {
     s.prio = 'metal'; const pm = S.rates(s); expect(pm.staffBy.metal).toBe(1); expect(pm.staffBy.sci).toBe(0);
     expect(pm.tileOut[free[0]]).toBeGreaterThan(even.tileOut[free[0]]);
   });
+  it('old saves never lose a stage they already reached', () => {
+    const s = S.newState(5);
+    // A v1.4 save: stage 4 shown, but its terraforming is now below the raised stage-4 threshold.
+    const old = JSON.parse(JSON.stringify({ ...s, tf: S.stageAt(s, 4) * 0.8, seen: 4 }));
+    const l = S.load(old)!;
+    expect(S.stage(l)).toBe(4); expect(l.tf).toBe(S.stageAt(l, 4));
+    // A megaproject built implies its stage, even with no 'seen' recorded.
+    const o2 = JSON.parse(JSON.stringify({ ...s, tf: 10, mega: { comet: 1 } })); delete o2.seen;
+    expect(S.stage(S.load(o2)!)).toBe(4);
+    // Terraforming above the threshold is kept as it is.
+    const o3 = JSON.parse(JSON.stringify({ ...s, tf: S.stageAt(s, 2) * 1.5, seen: 2 }));
+    expect(S.load(o3)!.tf).toBe(S.stageAt(s, 2) * 1.5);
+  });
   it('formats big numbers', () => {
     expect(fmt(0)).toBe('0'); expect(fmt(0.5)).toBe('0.5'); expect(fmt(999)).toBe('999');
     expect(fmt(1234)).toBe('1.23K'); expect(fmt(12.5e6)).toBe('12.5M'); expect(fmt(1e40)).toMatch(/e40/);

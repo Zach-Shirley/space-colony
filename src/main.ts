@@ -243,7 +243,11 @@ function renderCard(r: S.Rates) {
   }
   card.hidden = false;
   // Keep the card off the tile you picked: top of the map for the lower rows.
-  const low = Math.floor(sel / S.N) >= 4; card.style.top = low ? '34px' : ''; card.style.bottom = low ? 'auto' : '';
+  // At the top it sits below the stage bar and any storm banner, so neither is covered.
+  const low = Math.floor(sel / S.N) >= 4;
+  let top = 34;
+  if (low) for (const id of ['stagebar', 'storm']) { const e = $(id); if (!e.hidden && e.offsetHeight) top = Math.max(top, e.offsetTop + e.offsetHeight + 6); }
+  card.style.top = low ? top + 'px' : ''; card.style.bottom = low ? 'auto' : '';
   if (sig !== cardSig) { cardSig = sig; card.innerHTML = `<button class="x" data-close="1" type="button" aria-label="Close">×</button>` + html; }
 }
 

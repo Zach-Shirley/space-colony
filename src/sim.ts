@@ -126,6 +126,11 @@ export function load(raw: unknown): State | null {
   s.mood = Math.min(100, Math.max(0, num(o.mood, 60)));
   s.prio = (['', 'metal', 'life', 'sci', 'tf'] as const).includes(o.prio as Prio) ? o.prio as Prio : '';
   s.mega = o.mega && typeof o.mega === 'object' ? Object.fromEntries(Object.entries(o.mega).filter(([k, v]) => MG[k] && typeof v === 'number').map(([k, v]) => [k, Math.min(MG[k].segs, Math.max(0, Math.floor(v as number)))])) : {};
+  // A stage once reached is never lost, even if a later version raised the thresholds:
+  // lift terraforming to the start of the highest stage this world has shown or built for.
+  let reached = Math.min(STAGES.length - 1, Math.max(0, Math.floor(s.seen)));
+  for (const m of MEGAS) if ((s.mega[m.id] ?? 0) > 0) reached = Math.max(reached, m.stage);
+  s.seen = reached; s.tf = Math.max(s.tf, stageAt(s, reached));
   return s;
 }
 

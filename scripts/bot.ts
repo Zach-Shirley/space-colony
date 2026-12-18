@@ -56,6 +56,8 @@ function megas(s: S.State, ring: boolean) {
 export function think(s: S.State, sloppy = false, ring = false) {
   // A trader in orbit: take the deal whenever we can pay (env NOTRADE=1 turns this off).
   if (!process.env.NOTRADE && !S.canTrade(s) && s.trade!.pay <= s.res.metal) { S.acceptTrade(s); (globalThis as { __trades?: number }).__trades = ((globalThis as { __trades?: number }).__trades ?? 0) + 1; }
+  // Like a player: stop spending and save up if the offer can be paid before the ship leaves.
+  if (!process.env.NOTRADE && S.tradeOpen(s) && s.trade!.pay > s.res.metal && s.res.metal + S.rates(s).make.metal * (s.trade!.until - s.time - 3) >= s.trade!.pay) return;
   // Once the Spaceport stands on a finished world, save everything for the ship (or the ring, if we're building one).
   if (S.count(s, 'port') && S.stage(s) >= 8) { if (ring) megas(s, true); return; }
   megas(s, false);
@@ -98,7 +100,9 @@ export function think(s: S.State, sloppy = false, ring = false) {
 if (process.argv[1] && process.argv[1].includes('bot')) {
   const hours = +(process.argv[2] ?? 4), seed = +(process.argv[3] ?? 7), every = +(process.argv[4] ?? 5);
   let s = S.newState(seed, 0);
-  const log: string[] = [], seen = new Set<string>();
+  // Lines print as they happen, so a capped or killed run still shows its progress.
+  const log = { push: (l: string) => console.log(l) }, seen = new Set<string>();
+  const t0 = Date.now(), cap = +(process.env.MAXWALL ?? 0) * 1000; // MAXWALL=seconds of real time
   const mark = (what: string) => { if (!seen.has(what)) { seen.add(what); const w = (globalThis as { __when?: () => string }).__when; log.push(`${w ? w() : (s.total / 60).toFixed(1).padStart(6) + ' min'}  ${what}`); } };
   let next = 0;
   // HUMAN=active minutes,hours away: plays in sessions, picks among the top few moves, and is away (offline) between sessions.
@@ -126,17 +130,18 @@ if (process.argv[1] && process.argv[1].includes('bot')) {
     for (const b of S.ALL_B) if (S.count(s, b)) mark(`first ${B[b].name}`);
     if (S.size(s) > 5) mark(`map ${S.size(s)}x${S.size(s)}`);
     if (!S.canLaunch(s) && S.stage(s) >= 8 && !ringing) {
-      const w = s.world; seen.forEach(x => { if (x.startsWith('stage')) seen.delete(x); }); const had = s.legacy, megs = JSON.stringify(s.mega), n = S.launch(s)!; mark(`LAUNCH from world ${w} (legacy +${n.legacy - had}, mega ${megs})`); s = n;
+      const w = s.world; seen.forEach(x => { if (x.startsWith('stage')) seen.delete(x); }); const had = s.legacy, megs = JSON.stringify(s.mega), n = S.launch(s)!; mark(`LAUNCH from world ${w} (legacy +${n.legacy - had}, mega ${megs}, traders offered ${offers}, accepted ${(globalThis as { __trades?: number }).__trades ?? 0} so far)`); s = n;
+      if (process.env.STOP1) break; // STOP1=1: stop after the first world
       // spend legacy
       for (let k = 0; k < 20; k++) { const ids = ['l_all', 'l_tf', 'l_sci', 'l_cheap', 'l_start', 'l_off']; if (!ids.some(id => !S.buyLegacy(s, id))) break; }
       next = 0;
     }
+    if (cap && t % 600 === 0 && Date.now() - t0 > cap) { log.push(`(stopped: wall-time cap after ${(t / 60).toFixed(0)} active min)`); break; }
     if (t % 1800 === 0 && t) {
       const r = S.rates(s);
       log.push(`   [${t / 60} min] pop ${s.pop.toFixed(0)}/${r.housing.toFixed(0)} metal ${s.res.metal.toExponential(1)} +${r.make.metal.toExponential(1)}/s sci +${r.make.sci.toExponential(1)}/s tf +${r.make.tf.toExponential(1)}/s (${s.tf.toExponential(1)}) power ${(r.power * 100).toFixed(0)}% staff ${(r.staff * 100).toFixed(0)}% techs ${Object.values(s.techs).reduce((a, b) => a + b, 0)} built ${s.tiles.filter(t => t.b).length}`);
     }
   }
-  console.log(log.join('\n'));
   console.log(`achievements ${s.ach.length}: ${s.ach.join(' ')}`);
   console.log(`traders offered ${offers}, accepted ${(globalThis as { __trades?: number }).__trades ?? 0}`);
 }

@@ -42,6 +42,7 @@ export class View {
   bgKey = '';
   height: Float32Array | null = null;
   heightSeed = -1;
+  avoid: { x: number; y: number; w: number; h: number } | null = null; // the trade offer pill; the ship keeps clear of it
 
   constructor(public cv: HTMLCanvasElement) { this.ctx = cv.getContext('2d')!; }
 
@@ -236,7 +237,12 @@ export class View {
   // A trade ship parked high in the sky, blinking, while its offer lasts.
   private trader(s: S.State, t: number) {
     const c = this.ctx, left = s.trade!.until - s.time, arrive = Math.min(1, (60 - left) / 3), leave = Math.min(1, left / 3);
-    const x = this.w * 0.8 + (1 - arrive) * this.w * 0.3 - (1 - leave) * this.w * 0.3, y = 70 + Math.sin(t * 1.3) * 4, z = Math.max(0.8, Math.min(1.4, this.w / 700));
+    const x = this.w * 0.8 + (1 - arrive) * this.w * 0.3 - (1 - leave) * this.w * 0.3, z = Math.max(0.8, Math.min(1.4, this.w / 700));
+    let y0 = 70;
+    // Keep clear of the offer pill: if the ship would overlap it, park just below it.
+    const a = this.avoid, hw = 24 * z, hh = 14 * z;
+    if (a && x + hw > a.x - 6 && x - hw < a.x + a.w + 6 && y0 + hh + 4 > a.y - 6 && y0 - hh - 4 < a.y + a.h + 6) y0 = a.y + a.h + hh + 12;
+    const y = y0 + Math.sin(t * 1.3) * 4;
     c.save(); c.translate(x, y); c.scale(z, z);
     c.fillStyle = 'rgba(255,190,110,0.25)'; c.beginPath(); c.ellipse(-22, 0, 10 + Math.sin(t * 20) * 2, 3, 0, 0, 7); c.fill();
     c.fillStyle = '#d9d4e6'; c.beginPath(); c.moveTo(18, 0); c.lineTo(6, -7); c.lineTo(-14, -7); c.lineTo(-18, 0); c.lineTo(-14, 7); c.lineTo(6, 7); c.closePath(); c.fill();

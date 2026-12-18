@@ -316,7 +316,8 @@ function ui(force = false) {
     if (tb.textContent !== txt) tb.textContent = txt;
     tb.classList.toggle('no', !ok);
     const sb = $('stagebar'); tb.style.top = Math.max(sb.offsetTop + sb.offsetHeight + 4, st.hidden ? 0 : st.offsetTop + st.offsetHeight + 4) + 'px';
-  }
+    view.avoid = { x: tb.offsetLeft - tb.offsetWidth / 2, y: tb.offsetTop, w: tb.offsetWidth, h: tb.offsetHeight };
+  } else view.avoid = null;
   if (started && k > s.seen) showStage(k);
   if (started && s.mood < 38 && clock - glumToast > 90) {
     glumToast = clock;

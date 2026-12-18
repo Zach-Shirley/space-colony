@@ -54,6 +54,7 @@ function sweep(f0: number, f1: number, d: number, vol: number, when = 0) {
   o.connect(g).connect(a.destination); o.start(t); o.stop(t + d + 0.02);
 }
 const sfx = {
+  trader: () => { tone(523, 0.12, 'sine', 0.05); tone(659, 0.12, 'sine', 0.05, 0.12); tone(784, 0.2, 'sine', 0.05, 0.24); },
   storm: () => { noise(3.2, 300, 900, 0.07); noise(2.6, 700, 250, 0.05, 1.2); },
   meteor: () => { sweep(1800, 220, 0.75, 0.035); noise(0.9, 900, 60, 0.12, 0.75, 'lowpass'); tone(70, 0.6, 'sine', 0.08, 0.75); },
   build: () => { tone(330, 0.08, 'triangle'); tone(495, 0.12, 'triangle', 0.05, 0.06); },
@@ -87,7 +88,7 @@ function toast(text: string, cls = '') {
 // just above the guide, build bar or tile card. If the card sits at the top, they go under it.
 function placeToasts() {
   const box = $('toasts');
-  if (innerWidth >= 600) { box.style.top = box.style.bottom = ''; box.style.flexDirection = ''; return; }
+  if (innerWidth >= 600) { const tr = $('trade'); box.style.top = tr.hidden ? '' : tr.offsetTop + tr.offsetHeight + 4 + 'px'; box.style.bottom = ''; box.style.flexDirection = ''; return; }
   const card = $('card'), vr = $('view').getBoundingClientRect();
   if (!card.hidden && card.style.top) { box.style.top = card.offsetTop + card.offsetHeight + 6 + 'px'; box.style.bottom = 'auto'; box.style.flexDirection = ''; return; }
   let low = vr.height - 8;
@@ -99,7 +100,7 @@ function placeToasts() {
   const hits = () => [...box.children].some(e => { const r = e.getBoundingClientRect(); return r.right > vr.left + x && r.left < vr.left + x + ts && r.bottom > vr.top + y && r.top < vr.top + y + ts; });
   if (!hits()) return;
   let top = 34;
-  for (const id of ['stagebar', 'storm']) { const e = $(id); if (!e.hidden && e.offsetHeight) top = Math.max(top, e.offsetTop + e.offsetHeight + 4); }
+  for (const id of ['stagebar', 'storm', 'trade']) { const e = $(id); if (!e.hidden && e.offsetHeight) top = Math.max(top, e.offsetTop + e.offsetHeight + 4); }
   box.style.top = top + 'px'; box.style.bottom = 'auto'; box.style.flexDirection = '';
   // With the card open a phone shows barely a row of map: then the toasts sit over the stage bar for their 3 s.
   if (hits()) box.style.top = '4px';
@@ -120,6 +121,7 @@ const GUIDE: { text: string; done: () => boolean }[] = [
 function handle(ev: S.Ev[]) {
   for (const e of ev) {
     if (e.t === 'ach') { const a = ACHS.find(x => x.id === e.id)!; toast(`🏅 ${a.name} · +2%`, 'ach'); sfx.ach(); }
+    else if (e.t === 'trade') { toast(`🚀 A trade ship is in orbit for a minute. Tap its offer to trade.`); sfx.trader(); }
     else if (e.t === 'storm') { toast('🌪 Dust storm! Solar drops to a third for 45 s. Spare solar (or wind, later) keeps the lights on.'); sfx.storm(); }
     else if (e.t === 'meteor') { view.meteors.push({ i: e.i, t0: view.clock }); toast(`☄ Meteor strike! +${fmt(e.metal)} metal and fresh ore`); sfx.meteor(); }
     else if (e.t === 'stage') showStage(e.k);
@@ -277,7 +279,7 @@ function renderCard(r: S.Rates) {
   // At the top it sits below the stage bar and any storm banner, so neither is covered.
   const low = Math.floor(sel / S.N) >= 4;
   let top = 34;
-  if (low) for (const id of ['stagebar', 'storm']) { const e = $(id); if (!e.hidden && e.offsetHeight) top = Math.max(top, e.offsetTop + e.offsetHeight + 6); }
+  if (low) for (const id of ['stagebar', 'storm', 'trade']) { const e = $(id); if (!e.hidden && e.offsetHeight) top = Math.max(top, e.offsetTop + e.offsetHeight + 6); }
   card.style.top = low ? top + 'px' : ''; card.style.bottom = low ? 'auto' : '';
   if (sig !== cardSig) { cardSig = sig; card.innerHTML = `<button class="x" data-close="1" type="button" aria-label="Close">×</button>` + html; }
 }
@@ -306,6 +308,15 @@ function ui(force = false) {
   updateGuide();
   const k = S.stage(s), u = progress(s);
   const st = $('storm'), left = s.storm - s.time; st.hidden = !(left > 0); if (left > 0) st.textContent = `🌪 Dust storm · solar at a third · ${Math.ceil(left)}s`;
+  const tb = $<HTMLButtonElement>('trade'), tr = s.trade, open = started && S.tradeOpen(s);
+  tb.hidden = !open;
+  if (open && tr) {
+    const ic = { food: '🌾', oxy: '🫧', sci: '🔬' }[tr.want], ok = s.res.metal >= tr.pay;
+    const txt = `🚀 Trader · ${fmt(tr.get)} ${ic} for ${fmt(tr.pay)} ⛏️ · ${ok ? 'Trade' : 'need metal'} · ${Math.ceil(tr.until - s.time)}s`;
+    if (tb.textContent !== txt) tb.textContent = txt;
+    tb.classList.toggle('no', !ok);
+    const sb = $('stagebar'); tb.style.top = Math.max(sb.offsetTop + sb.offsetHeight + 4, st.hidden ? 0 : st.offsetTop + st.offsetHeight + 4) + 'px';
+  }
   if (started && k > s.seen) showStage(k);
   if (started && s.mood < 38 && clock - glumToast > 90) {
     glumToast = clock;
@@ -467,6 +478,12 @@ function breakdown() {
   h += `<p class="ds">Everything ×${S.globalMult(s).toFixed(2)} from achievements, legacy and stage bonuses.</p>`;
   $('brk-body').innerHTML = h; $('brk').hidden = false;
 }
+$('trade').addEventListener('click', () => {
+  const tr = s.trade; if (!tr) return;
+  const ev: S.Ev[] = [], err = S.acceptTrade(s, ev);
+  if (err) { toast(err === 'Not enough metal' ? `Not enough metal: the trader wants ${fmt(tr.pay)} ⛏️` : err); sfx.err(); return; }
+  toast(`🚀 Traded: +${fmt(tr.get)} ${({ food: '🌾 food', oxy: '🫧 oxygen', sci: '🔬 science' })[tr.want]}`); sfx.up(); handle(ev); save(); ui(true);
+});
 $('chips').addEventListener('click', () => { if (started) { sfx.tap(); breakdown(); } });
 $('brk-ok').onclick = () => { $('brk').hidden = true; };
 $('brk-body').addEventListener('click', e => {

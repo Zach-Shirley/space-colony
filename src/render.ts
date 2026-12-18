@@ -118,6 +118,7 @@ export class View {
     this.people(s, ox, oy, ts, ui.dt);
     this.ambient(s, ox, oy, ts, t, r);
     this.megaFx(s, ox, oy, ts, t);
+    if (S.tradeOpen(s)) this.trader(s, t);
     // Build mode: show where it can go, glow where it fits best.
     if (ui.mode) {
       const feat = B[ui.mode].feat, a = 0.35 + 0.25 * Math.sin(t * 5);
@@ -230,6 +231,19 @@ export class View {
       c.fillStyle = '#f2f0f4'; c.fillRect(hx - 3.5 * z, cyy - 5 * z, 7 * z, 10 * z);
       c.fillStyle = '#6fd3c7'; c.fillRect(hx - 2 * z, cyy - 3 * z, 4 * z, 2 * z);
     }
+  }
+
+  // A trade ship parked high in the sky, blinking, while its offer lasts.
+  private trader(s: S.State, t: number) {
+    const c = this.ctx, left = s.trade!.until - s.time, arrive = Math.min(1, (60 - left) / 3), leave = Math.min(1, left / 3);
+    const x = this.w * 0.8 + (1 - arrive) * this.w * 0.3 - (1 - leave) * this.w * 0.3, y = 70 + Math.sin(t * 1.3) * 4, z = Math.max(0.8, Math.min(1.4, this.w / 700));
+    c.save(); c.translate(x, y); c.scale(z, z);
+    c.fillStyle = 'rgba(255,190,110,0.25)'; c.beginPath(); c.ellipse(-22, 0, 10 + Math.sin(t * 20) * 2, 3, 0, 0, 7); c.fill();
+    c.fillStyle = '#d9d4e6'; c.beginPath(); c.moveTo(18, 0); c.lineTo(6, -7); c.lineTo(-14, -7); c.lineTo(-18, 0); c.lineTo(-14, 7); c.lineTo(6, 7); c.closePath(); c.fill();
+    c.fillStyle = '#8f86b0'; c.fillRect(-10, -12, 10, 5); c.fillRect(-10, 7, 10, 5);
+    c.fillStyle = '#6fd3c7'; c.fillRect(4, -3, 6, 4);
+    if (Math.sin(t * 5) > 0) { c.fillStyle = '#ffd27a'; c.beginPath(); c.arc(-14, -9, 1.8, 0, 7); c.fill(); }
+    c.restore();
   }
 
   private cable(hx: number, hy: number, top: number, z: number) {

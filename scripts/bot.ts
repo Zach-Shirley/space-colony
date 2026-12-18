@@ -54,6 +54,8 @@ function megas(s: S.State, ring: boolean) {
 }
 
 export function think(s: S.State, sloppy = false, ring = false) {
+  // A trader in orbit: take the deal whenever we can pay (env NOTRADE=1 turns this off).
+  if (!process.env.NOTRADE && !S.canTrade(s) && s.trade!.pay <= s.res.metal) { S.acceptTrade(s); (globalThis as { __trades?: number }).__trades = ((globalThis as { __trades?: number }).__trades ?? 0) + 1; }
   // Once the Spaceport stands on a finished world, save everything for the ship (or the ring, if we're building one).
   if (S.count(s, 'port') && S.stage(s) >= 8) { if (ring) megas(s, true); return; }
   megas(s, false);
@@ -101,7 +103,7 @@ if (process.argv[1] && process.argv[1].includes('bot')) {
   let next = 0;
   // HUMAN=active minutes,hours away: plays in sessions, picks among the top few moves, and is away (offline) between sessions.
   const human = process.env.HUMAN ? process.env.HUMAN.split(',').map(Number) : null;
-  let wall = 0, active = 0, inSession = 0;
+  let wall = 0, active = 0, inSession = 0, offers = 0;
   const when = () => human ? `day ${Math.floor(wall / 86400) + 1} ${String(Math.floor(wall % 86400 / 3600)).padStart(2)}h, active ${Math.round(active / 60)} min` : `${(s.total / 60).toFixed(1).padStart(6)} min`;
   if (human) (globalThis as { __when?: () => string }).__when = when;
   for (let t = 0; t < hours * 3600; t += 1) {
@@ -119,6 +121,7 @@ if (process.argv[1] && process.argv[1].includes('bot')) {
     for (const e of ev) {
       if (e.t === 'stage') mark(`stage ${e.k} ${STAGES[e.k].name}  (pop ${Math.floor(s.pop)})` + (process.env.PROBE ? `  stock m ${s.res.metal.toExponential(1)} f ${s.res.food.toExponential(1)} o ${s.res.oxy.toExponential(1)} s ${s.res.sci.toExponential(1)} | +m ${S.rates(s).make.metal.toExponential(1)} f ${S.rates(s).d.food.toExponential(1)} o ${S.rates(s).d.oxy.toExponential(1)} s ${S.rates(s).make.sci.toExponential(1)} mega ${JSON.stringify(s.mega)}` : ''));
       if (e.t === 'ach') mark(`achievement ${e.id}`);
+      if (e.t === 'trade') offers++;
     }
     for (const b of S.ALL_B) if (S.count(s, b)) mark(`first ${B[b].name}`);
     if (S.size(s) > 5) mark(`map ${S.size(s)}x${S.size(s)}`);
@@ -135,4 +138,5 @@ if (process.argv[1] && process.argv[1].includes('bot')) {
   }
   console.log(log.join('\n'));
   console.log(`achievements ${s.ach.length}: ${s.ach.join(' ')}`);
+  console.log(`traders offered ${offers}, accepted ${(globalThis as { __trades?: number }).__trades ?? 0}`);
 }

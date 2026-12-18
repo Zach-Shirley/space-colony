@@ -130,6 +130,21 @@ describe('colony sim', () => {
     const o3 = JSON.parse(JSON.stringify({ ...s, tf: S.stageAt(s, 2) * 1.5, seen: 2 }));
     expect(S.load(o3)!.tf).toBe(S.stageAt(s, 2) * 1.5);
   });
+  it('traders: offered mid-game, sell for metal, expire, and old saves load without them', () => {
+    const s = S.newState(4); s.tf = S.stageAt(s, 2); s.time = 500; s.nextEvent = 1;
+    const orig = Math.random; Math.random = () => 0.999; // the roll lands on the trader
+    const ev = S.tick(s, 1); Math.random = orig;
+    expect(ev.some(e => e.t === 'trade')).toBe(true); expect(S.tradeOpen(s)).toBe(true);
+    const tr = s.trade!; expect(tr.want).toBe('sci');
+    s.res.metal = tr.pay - 1; expect(S.acceptTrade(s)).toBe('Not enough metal');
+    s.res.metal = tr.pay + 10; const sci = s.res.sci;
+    expect(S.acceptTrade(s)).toBeNull(); expect(s.res.metal).toBeCloseTo(10); expect(s.res.sci).toBeCloseTo(sci + tr.get);
+    expect(s.trade).toBeNull(); expect(s.ach).toContain('trade');
+    s.trade = { want: 'oxy', get: 5, pay: 5, until: s.time + 2 }; S.tick(s, 3); expect(S.canTrade(s)).toBe('The ship has gone');
+    const o = JSON.parse(JSON.stringify(s)); delete o.trade; expect(S.load(o)!.trade).toBeNull();
+    // Before Clouds there are no traders.
+    const e = S.newState(4); e.time = 500; e.nextEvent = 1; Math.random = () => 0.999; S.tick(e, 1); Math.random = orig; expect(e.trade).toBeNull();
+  });
   it('formats big numbers', () => {
     expect(fmt(0)).toBe('0'); expect(fmt(0.5)).toBe('0.5'); expect(fmt(999)).toBe('999');
     expect(fmt(1234)).toBe('1.23K'); expect(fmt(12.5e6)).toBe('12.5M'); expect(fmt(1e40)).toMatch(/e40/);

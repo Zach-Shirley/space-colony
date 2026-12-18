@@ -114,6 +114,9 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 @media (max-width: 520px) { .toast { font-size: 11px; } }
 .storm { position: absolute; left: 50%; top: 34px; transform: translateX(-50%); padding: 3px 10px; border-radius: 12px; background: #a0502acc; font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: none; animation: pulse 1s infinite alternate; }
 .toasts { top: 58px; }
+.trade { position: absolute; left: 50%; top: 34px; transform: translateX(-50%); padding: 5px 12px; border-radius: 14px; border: 1px solid #ffd27a; background: #2a2140ee; color: #ffe7b0; font-size: 12px; font-weight: 600; white-space: nowrap; box-shadow: 0 0 12px #ffd27a55; z-index: 2; }
+.trade.no { border-color: var(--line); color: var(--dim); box-shadow: none; }
+@media (min-width: 900px) { .trade { font-size: 14px; } }
 .mode { box-shadow: 0 0 0 1px var(--acc); background: #1d1520ee; }
 .pips { display: inline-flex; gap: 2px; vertical-align: middle; margin-left: 4px; }
 .pips i { width: 7px; height: 7px; border-radius: 2px; background: #ffffff22; }

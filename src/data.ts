@@ -159,6 +159,7 @@ export const ACHS: Ach[] = [
   { id: 'mega', name: 'Grand Design', desc: 'Finish a megaproject.' },
   { id: 'ring', name: 'Ringworld', desc: 'Close an Orbital Ring around a planet.' },
   { id: 'happy', name: 'Good Spirits', desc: 'Get colony mood to 70 with 100 or more colonists.' },
+  { id: 'trade', name: 'Open Market', desc: 'Trade with a passing ship.' },
 ];
 
 // Megaprojects: world-scale builds paid in stockpiles, one segment at a time. They stay with the world they were built on.

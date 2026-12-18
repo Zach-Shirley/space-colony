@@ -28,6 +28,7 @@ export interface State {
   last: number; // wall-clock ms of the last save
   storm: number; // dust storm until this time (s.time)
   nextEvent: number; // s.time of the next weather roll
+  trade: Trade | null; // a trader in orbit, until trade.until (s.time)
   mega: Record<string, number>; // megaproject segments built on this world
   mood: number; // 0..100, eases toward what the colony's conditions deserve
   prio: Prio; // which jobs get crew first when there aren't enough colonists
@@ -100,7 +101,7 @@ export function newState(seed = Math.floor(Math.random() * 2 ** 31), world = 0, 
     res: { metal: 80, food: 15, oxy: 15, sci: 0 }, pop: 3, tf: 0, techs: {},
     ach: carry ? carry.ach.slice() : [], legacy: carry ? carry.legacy : 0, lbuy: carry ? { ...carry.lbuy } : {},
     time: 0, total: carry ? carry.total : 0, mined: 0, launches: carry ? carry.launches : 0,
-    best: carry ? { ...carry.best } : { pop: 3, stage: 0 }, goal: carry ? 99 : 0, seen: 0, last: Date.now(), storm: 0, nextEvent: 0, mega: {}, mood: 60, prio: '',
+    best: carry ? { ...carry.best } : { pop: 3, stage: 0 }, goal: carry ? 99 : 0, seen: 0, last: Date.now(), storm: 0, nextEvent: 0, trade: null, mega: {}, mood: 60, prio: '',
   };
   s.res.metal *= 10 ** (s.lbuy.l_start ?? 0);
   return s;
@@ -123,6 +124,8 @@ export function load(raw: unknown): State | null {
   s.best = { pop: num(o.best?.pop, s.pop), stage: num(o.best?.stage, 0) };
   s.goal = num(o.goal, 99); s.seen = num(o.seen, stage(s)); s.last = num(o.last, Date.now());
   s.storm = num(o.storm, 0); s.nextEvent = num(o.nextEvent, 0);
+  const tr = o.trade as Trade | null | undefined;
+  s.trade = tr && ['food', 'oxy', 'sci'].includes(tr.want) && [tr.get, tr.pay, tr.until].every(v => typeof v === 'number' && isFinite(v)) ? { want: tr.want, get: tr.get, pay: tr.pay, until: tr.until } : null;
   s.mood = Math.min(100, Math.max(0, num(o.mood, 60)));
   s.prio = (['', 'metal', 'life', 'sci', 'tf'] as const).includes(o.prio as Prio) ? o.prio as Prio : '';
   s.mega = o.mega && typeof o.mega === 'object' ? Object.fromEntries(Object.entries(o.mega).filter(([k, v]) => MG[k] && typeof v === 'number').map(([k, v]) => [k, Math.min(MG[k].segs, Math.max(0, Math.floor(v as number)))])) : {};
@@ -275,12 +278,16 @@ export function rates(s: State): Rates {
   };
 }
 
+// A passing trade ship sells what you're short of (or science) for metal, for a minute.
+export interface Trade { want: 'food' | 'oxy' | 'sci'; get: number; pay: number; until: number }
+
 export type Ev =
   | { t: 'stage'; k: number }
   | { t: 'ach'; id: string }
   | { t: 'leave' }
   | { t: 'storm' }
-  | { t: 'meteor'; i: number; metal: number };
+  | { t: 'meteor'; i: number; metal: number }
+  | { t: 'trade' };
 
 // Advance the world by dt seconds. Returns things worth telling the player.
 export function tick(s: State, dt: number, ev: Ev[] = []): Ev[] {
@@ -454,14 +461,35 @@ export function buyMega(s: State, id: string, ev: Ev[] = []): string | null {
 }
 export const megaList = () => MEGAS;
 
+// ---------- traders ----------
+export const tradeOpen = (s: State) => !!s.trade && s.time < s.trade.until;
+export function canTrade(s: State): string | null {
+  if (!tradeOpen(s)) return 'The ship has gone';
+  return s.res.metal < s.trade!.pay ? 'Not enough metal' : null;
+}
+export function acceptTrade(s: State, ev: Ev[] = []): string | null {
+  const why = canTrade(s); if (why) return why;
+  const t = s.trade!; s.res.metal -= t.pay; s.res[t.want] += t.get; s.trade = null;
+  award(s, 'trade', ev);
+  return null;
+}
+
 // Weather: dust storms dim solar until the ground is wet; meteors bring metal and fresh ore.
 function weather(s: State, r: Rates, ev: Ev[]) {
+  if (s.trade && s.time >= s.trade.until) s.trade = null;
   if (!s.nextEvent) s.nextEvent = s.time + 240;
   if (s.time < s.nextEvent) return;
-  const p = planet(s), roll = Math.random() * (p.storms + p.meteors);
+  const p = planet(s), traders = stage(s) >= 2 ? 1 : 0, roll = Math.random() * (p.storms + p.meteors + traders);
   s.nextEvent = s.time + 150 + Math.random() * 180;
   if (s.time < 90) return;
-  if (roll < p.storms) {
+  if (roll >= p.storms + p.meteors) {
+    // A trader: sells 4 minutes' worth of food or air if a stock is running low, else science, for a minute of metal.
+    const use = (k: 'food' | 'oxy') => Math.max(r.use[k], 0.01);
+    const want = s.res.oxy < use('oxy') * 120 ? 'oxy' : s.res.food < use('food') * 120 ? 'food' : 'sci';
+    const make = want === 'sci' ? r.make.sci : Math.max(r.make[want], r.use[want]);
+    s.trade = { want, get: Math.max(40, make * 240), pay: Math.max(100, r.make.metal * 60), until: s.time + 60 };
+    ev.push({ t: 'trade' });
+  } else if (roll < p.storms) {
     if (stage(s) >= lakeStage(s)) return; // wet ground: no more dust
     s.storm = s.time + 45; ev.push({ t: 'storm' });
   } else {
